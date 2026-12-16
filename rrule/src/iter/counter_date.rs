@@ -1,14 +1,16 @@
 use std::collections::HashSet;
 
-use chrono::{Datelike, TimeZone, Timelike, Utc, Weekday};
+use jiff::ZonedDateTime;
+use jiff::civil::Weekday;
 
-use crate::{Frequency, RRule, RRuleError, Tz};
+use crate::core::WeekdayExt;
+use crate::{Frequency, RRule, RRuleError};
 
 use super::{
     checks,
     masks::MASKS,
     operation_errors::{checked_add_u32, checked_mul_u32},
-    utils::is_leap_year,
+    utils::{first_day_of_year, is_leap_year},
 };
 
 const MINUTES_IN_A_DAY: u32 = 60 * 24;
@@ -90,10 +92,7 @@ impl DateTimeIter {
         };
         let year_day = u32::from(month_range_mask[self.month as usize - 1]) + self.day - 1;
         let year_day_mod = year_day % 7;
-        let year_start_weekday = Utc
-            .with_ymd_and_hms(self.year, 1, 1, 0, 0, 0)
-            // It should never fail, since there is always a 1st of January, is there?
-            .unwrap()
+        let year_start_weekday = first_day_of_year(self.year)
             .weekday()
             .num_days_from_monday();
 
@@ -181,7 +180,7 @@ impl DateTimeIter {
                 Some("please decrease `INTERVAL`"),
             )?;
             let new_hours = u8::try_from(self.hour % 24).expect("range 0-23 is covered by u8");
-            if by_hour.is_empty() || by_hour.iter().any(|bh| *bh == new_hours) {
+            if by_hour.is_empty() || by_hour.contains(&new_hours) {
                 break;
             }
             if prev_hours.contains(&new_hours) {
@@ -305,33 +304,28 @@ impl DateTimeIter {
     }
 }
 
-impl From<&chrono::DateTime<Tz>> for DateTimeIter {
-    fn from(dt: &chrono::DateTime<Tz>) -> Self {
+impl From<&ZonedDateTime> for DateTimeIter {
+    fn from(dt: &ZonedDateTime) -> Self {
+        let unsigned = |value: i8| u32::from(value.unsigned_abs());
         Self {
-            year: dt.year(),
-            month: dt.month(),
-            day: dt.day(),
-            hour: dt.hour(),
-            minute: dt.minute(),
-            second: dt.second(),
+            year: i32::from(dt.year()),
+            month: unsigned(dt.month()),
+            day: unsigned(dt.day()),
+            hour: unsigned(dt.hour()),
+            minute: unsigned(dt.minute()),
+            second: unsigned(dt.second()),
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::core::Tz;
-
     use super::*;
-    use chrono::TimeZone;
-
-    const UTC: Tz = Tz::UTC;
 
     fn ymd_hms(year: i32, month: u32, day: u32, hour: u32, min: u32, sec: u32) -> DateTimeIter {
-        let dt = UTC
-            .with_ymd_and_hms(year, month, day, hour, min, sec)
-            .unwrap();
-        DateTimeIter::from(&dt)
+        DateTimeIter::from(&crate::tests::common::ymd_hms(
+            year, month, day, hour, min, sec,
+        ))
     }
 
     #[test]
@@ -364,7 +358,7 @@ mod tests {
                 freq: Frequency::Yearly,
                 ..Default::default()
             }
-            .validate(UTC.with_ymd_and_hms(1997, 1, 1, 1, 1, 1).unwrap())
+            .validate(&crate::tests::common::ymd_hms(1997, 1, 1, 1, 1, 1))
             .unwrap();
 
             let res = counter_date.increment(&rrule, false);
@@ -408,7 +402,7 @@ mod tests {
                 freq: Frequency::Monthly,
                 ..Default::default()
             }
-            .validate(UTC.with_ymd_and_hms(1997, 1, 1, 1, 1, 1).unwrap())
+            .validate(&crate::tests::common::ymd_hms(1997, 1, 1, 1, 1, 1))
             .unwrap();
 
             let res = counter_date.increment(&rrule, false);
@@ -452,7 +446,7 @@ mod tests {
                 freq: Frequency::Weekly,
                 ..Default::default()
             }
-            .validate(UTC.with_ymd_and_hms(1997, 1, 1, 1, 1, 1).unwrap())
+            .validate(&crate::tests::common::ymd_hms(1997, 1, 1, 1, 1, 1))
             .unwrap();
 
             let res = counter_date.increment(&rrule, false);
@@ -491,7 +485,7 @@ mod tests {
                 freq: Frequency::Daily,
                 ..Default::default()
             }
-            .validate(UTC.with_ymd_and_hms(1997, 1, 1, 1, 1, 1).unwrap())
+            .validate(&crate::tests::common::ymd_hms(1997, 1, 1, 1, 1, 1))
             .unwrap();
 
             let res = counter_date.increment(&rrule, false);
@@ -547,7 +541,7 @@ mod tests {
                 by_hour,
                 ..Default::default()
             }
-            .validate(UTC.with_ymd_and_hms(1997, 1, 1, 1, 1, 1).unwrap())
+            .validate(&crate::tests::common::ymd_hms(1997, 1, 1, 1, 1, 1))
             .unwrap();
 
             let res = counter_date.increment(&rrule, false);
@@ -596,7 +590,7 @@ mod tests {
                 freq: Frequency::Hourly,
                 ..Default::default()
             }
-            .validate(UTC.with_ymd_and_hms(1997, 1, 1, 1, 1, 1).unwrap())
+            .validate(&crate::tests::common::ymd_hms(1997, 1, 1, 1, 1, 1))
             .unwrap();
 
             let res = counter_date.increment(&rrule, true);
@@ -635,7 +629,7 @@ mod tests {
                 freq: Frequency::Minutely,
                 ..Default::default()
             }
-            .validate(UTC.with_ymd_and_hms(1997, 1, 1, 1, 1, 1).unwrap())
+            .validate(&crate::tests::common::ymd_hms(1997, 1, 1, 1, 1, 1))
             .unwrap();
 
             let res = counter_date.increment(&rrule, false);
@@ -669,7 +663,7 @@ mod tests {
                 freq: Frequency::Minutely,
                 ..Default::default()
             }
-            .validate(UTC.with_ymd_and_hms(1997, 1, 1, 1, 1, 1).unwrap())
+            .validate(&crate::tests::common::ymd_hms(1997, 1, 1, 1, 1, 1))
             .unwrap();
 
             let res = counter_date.increment(&rrule, true);
@@ -708,7 +702,7 @@ mod tests {
                 freq: Frequency::Secondly,
                 ..Default::default()
             }
-            .validate(UTC.with_ymd_and_hms(1997, 1, 1, 1, 1, 1).unwrap())
+            .validate(&crate::tests::common::ymd_hms(1997, 1, 1, 1, 1, 1))
             .unwrap();
 
             let res = counter_date.increment(&rrule, false);
@@ -742,7 +736,7 @@ mod tests {
                 freq: Frequency::Secondly,
                 ..Default::default()
             }
-            .validate(UTC.with_ymd_and_hms(1997, 1, 1, 1, 1, 1).unwrap())
+            .validate(&crate::tests::common::ymd_hms(1997, 1, 1, 1, 1, 1))
             .unwrap();
 
             let res = counter_date.increment(&rrule, true);

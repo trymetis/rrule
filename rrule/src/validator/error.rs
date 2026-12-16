@@ -1,10 +1,13 @@
-#![allow(clippy::module_name_repetitions)]
-
 use thiserror::Error;
 
 use crate::Frequency;
 
+/// Why a parsed rule breaks RFC 5545 or this crate's limits.
 #[derive(Error, Debug, Clone, PartialEq, Eq)]
+#[allow(
+    missing_docs,
+    reason = "each variant's `#[error]` message is its documentation"
+)]
 pub enum ValidationError {
     #[error("BYSETPOS should only be used in conjunction with another BYxxx rule part.")]
     BySetPosWithoutByRule,
@@ -32,7 +35,9 @@ pub enum ValidationError {
     },
     #[error("`{by_rule}` can not be used with the current frequency ({freq}).")]
     InvalidByRuleAndFrequency { by_rule: String, freq: Frequency },
-    #[error("`UNTIL` is `{until}`, but `DTSTART` (`{dt_start}`) is later. That should not be happening.")]
+    #[error(
+        "`UNTIL` is `{until}`, but `DTSTART` (`{dt_start}`) is later. That should not be happening."
+    )]
     UntilBeforeStart { until: String, dt_start: String },
     #[error(
         "`INTERVAL` is `{0}`, is higher than expected, make sure this is correct. \

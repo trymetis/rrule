@@ -1,7 +1,7 @@
 use std::{fmt::Display, str::FromStr};
 
 use clap::Parser;
-use rrule::RRuleSet;
+use rrule::{RRuleSet, RRuleSetIter};
 
 /// Recurrence Rule parser and iterator
 ///
@@ -48,21 +48,19 @@ where
     match rrule_str.parse() {
         Ok(rrule) => Ok(rrule),
         Err(err) => {
-            eprintln!("Error: {}", err);
+            eprintln!("Error: {err}");
             Err("Input string needs to be a valid rrule string.".to_owned())
         }
     }
 }
 
-fn iterator_dates<T>(mut rule_iter: T, limit: u16)
-where
-    T: Iterator,
-    <T as Iterator>::Item: Display,
-{
-    for _ in 0..limit {
-        let next = rule_iter.next();
-        if let Some(value) = next {
-            println!("{}", value);
+fn iterator_dates(rule_iter: RRuleSetIter, limit: u16) {
+    for value in rule_iter.take(usize::from(limit)) {
+        if rrule::is_floating(value.time_zone()) {
+            // A floating time has no zone; print the wall clock it stands for.
+            println!("{}", value.datetime());
+        } else {
+            println!("{value}");
         }
     }
 }

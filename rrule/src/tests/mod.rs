@@ -1,6 +1,4 @@
-#![cfg(test)]
-
-mod common;
+pub(crate) mod common;
 mod datetime;
 mod daylight_saving;
 mod regression;

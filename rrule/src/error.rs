@@ -1,5 +1,3 @@
-#![allow(clippy::module_name_repetitions)]
-
 use thiserror::Error;
 
 pub use crate::{parser::ParseError, validator::ValidationError};

@@ -1,45 +1,59 @@
 [package]
 name = "rrule"
-description = "A pure Rust implementation of recurrence rules as defined in the iCalendar RFC."
+description = "A pure Rust implementation of recurrence rules as defined in the iCalendar RFC, built on jiff."
 version = "0.14.0"
 documentation = "https://docs.rs/rrule"
-repository = "https://github.com/fmeringdal/rust-rrule"
+repository = "https://github.com/trymetis/rrule"
 authors = ["Fredrik Meringdal", "Ralph Bisschops <ralph.bisschops.dev@gmail.com>"]
 readme = "../README.md"
-keywords = ["calendar", "rrule", "ical"]
+keywords = ["calendar", "rrule", "ical", "jiff"]
 categories = ["date-and-time"]
+publish = false
 license.workspace = true
 rust-version.workspace = true
 edition.workspace = true
 
 [dependencies]
-chrono = "0.4.39"
-chrono-tz = "0.10.1"
-log = "0.4.25"
-regex = { version = "1.11.1", default-features = false, features = ["perf", "std"] }
-clap = { version = "4.5.26", optional = true, features = ["derive"] }
-thiserror = "2.0.11"
-serde_with = { version = "3.12.0", optional = true }
+jiff.workspace = true
+log.workspace = true
+regex = { version = "1.13.2", default-features = false, features = ["perf", "std"] }
+thiserror = "2.0.21"
+clap = { workspace = true, optional = true }
+serde_with = { version = "3.25.0", optional = true }
 
 [dev-dependencies]
-serde_json = "1.0.135"
-orig_serde = { package = "serde", version = "1.0.217", default-features = false, features = ["derive"] }
+# Tests resolve `TZID`s, so they always carry the bundled time zone database.
+jiff = { workspace = true, features = ["tzdb-bundle-always"] }
+serde = { version = "1.0.230", default-features = false, features = ["derive"] }
+serde_json = "1.0.157"
 
 [[bin]]
 name = "rrule"
 required-features = ["cli-tool"]
 
 [features]
-default = []
+default = ["tzdb-bundle-always"]
+
+# Where `TZID` names are looked up; these forward to jiff's features of the same name.
+# The default bundles the IANA database into the binary, so a `TZID` resolves the same way
+# on every host, including `wasm32-unknown-unknown`, and legacy names such as `US/Pacific`
+# keep working where the system's tzdata leaves them out. Turn default features off and
+# pick `tzdb-zoneinfo` (and `tzdb-bundle-platform`) to read the system database instead.
+tzdb-bundle-always = ["jiff/tzdb-bundle-always"]
+tzdb-zoneinfo = ["jiff/tzdb-zoneinfo"]
+tzdb-bundle-platform = ["jiff/tzdb-bundle-platform"]
 
 # Allows the enabling of the `by_easter` field and `BYEASTER` parser.
 by-easter = []
 
 # Required only for building CLI `rrule` tool.
-cli-tool = ["clap"]
+cli-tool = ["dep:clap"]
 
-# Enable serde for some of the public structs.
-serde = ["serde_with", "chrono/serde", "chrono-tz/serde"]
+# Serialize `RRule`, `RRuleSet`, `Frequency` and `NWeekday` through their iCalendar strings.
+serde = ["dep:serde_with"]
 
 # Allows EXRULE's to be used in the `RRuleSet`.
 exrule = []
+
+[lints]
+workspace = true

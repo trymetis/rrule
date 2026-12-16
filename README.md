@@ -1,5 +1,5 @@
 <h1 align="center">RRule.rs</h1>
-<p align="center">A pure and efficient Rust implementation of recurrence rules as defined in the iCalendar RFC.</p>
+<p align="center">A pure and efficient Rust implementation of recurrence rules as defined in the iCalendar RFC, built on <a href="https://github.com/BurntSushi/jiff">jiff</a>.</p>
 <p align="center">
   <a href="https://codecov.io/gh/fmeringdal/rust-rrule">
     <img src="https://codecov.io/gh/fmeringdal/rust-rrule/branch/main/graph/badge.svg?token=UneXhtuXWo"/>
@@ -45,10 +45,30 @@ let rrule: RRuleSet = "DTSTART:20120201T093000Z\nRRULE:FREQ=DAILY;COUNT=3".parse
 
 // Set hard limit in case of infinitely recurring rules.
 let limit = 100;
-// Get all recurrences of the rrule
+// Get all recurrences of the rrule, each a `jiff::ZonedDateTime` in the zone of `DTSTART`.
 let result = rrule.all(limit);
 assert_eq!(result.dates.len(), 3);
 ```
+
+### Time zones
+
+- `DTSTART`, `RDATE`, `EXDATE` and `UNTIL` are [`jiff::ZonedDateTime`](https://docs.rs/jiff/latest/jiff/struct.ZonedDateTime.html)s.
+- A value ending in `Z` is in `jiff::tz::TimeZone::UTC`; a `TZID=` value is looked up with `jiff::tz::TimeZone::get`.
+- A *floating* value (no `TZID`, no `Z`) is in `rrule::floating()`, which is jiff's unknown zone. It is expanded
+  on the wall clock alone, never in the time zone of the machine running the code. Take the civil value with
+  `ZonedDateTime::datetime()` and place it in the reader's zone.
+
+### Feature flags
+
+| Feature | Default | What it does |
+|---|---|---|
+| `tzdb-bundle-always` | yes | Bundles the IANA time zone database, so a `TZID` resolves the same way on every host, including `wasm32-unknown-unknown`. |
+| `tzdb-zoneinfo` | no | Reads the system's `/usr/share/zoneinfo` instead. jiff prefers it over the bundle when both are on. |
+| `tzdb-bundle-platform` | no | Bundles the database only on platforms without a system one (Windows, wasm). |
+| `serde` | no | (De)serializes `RRuleSet`, `RRule<Unvalidated>`, `Frequency` and `NWeekday` as their iCalendar strings. |
+| `exrule` | no | Applies `EXRULE`s. |
+| `by-easter` | no | Enables the non-standard `BYEASTER` part. |
+| `cli-tool` | no | Builds the `rrule` command line tool. |
 
 See more examples at [docs.rs](https://docs.rs/rrule)
 
@@ -72,12 +92,9 @@ You should read the [security docs](https://github.com/fmeringdal/rust-rrule/blo
 
 ## Limitation and limits
 
-All dates are limited to the range or years +/-262_000[^1] because of [Chrono][chrono] limits.
-See [Chrono's limits for more info](https://github.com/chronotope/chrono#limitations).
+All dates are limited to the years -9_999..=9_999[^1], the range [jiff][jiff] supports.
 
-Supported timezones are limited to by the timezones that [Chrono-Tz][chrono-tz] supports.
-This is equivalent to the IANA database.
-See [Chrono-Tz's limits for more info](https://github.com/chronotope/chrono-tz/#limiting-the-timezone-table-to-zones-of-interest).
+Supported timezones are the ones in the IANA database jiff reads, see [feature flags](#feature-flags).
 
 ### Validation Limits
 
@@ -90,7 +107,7 @@ using the `Iterator` api directly.
 Limitations:
 | Description | Arbitrary Limit | Crate Limit |
 |----------------------------------|-----------------------|-----------------------------|
-| Year range | -10_000..=10_000 | -262_000..=262_000 (Chrono) |
+| Year range | -9_999..=9_999 | -9_999..=9_999 (jiff) |
 | Max interval with freq Yearly | 10_000 (10000 years) | 65_535 (u16::MAX) |
 | Max interval with freq Monthly | 1_000 (~83 years) | 65_535 (u16::MAX) |
 | Max interval with freq Weekly | 1_000 (~19 years) | 65_535 (u16::MAX) |
@@ -114,8 +131,7 @@ The code in this project is licensed under the [MIT](LICENSE-MIT) or [Apache 2.0
 
 All contributions to this project will be similarly licensed.
 
-[chrono]: https://github.com/chronotope/chrono
-[chrono-tz]: https://github.com/chronotope/chrono-tz/
+[jiff]: https://github.com/BurntSushi/jiff
 [ical_spec]: https://icalendar.org/iCalendar-RFC-5545/3-3-10-recurrence-rule.html
 [dtstart_property]: https://icalendar.org/iCalendar-RFC-5545/3-8-2-4-date-time-start.html
 

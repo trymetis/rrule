@@ -1,16 +1,16 @@
 use std::{collections::HashMap, marker::PhantomData, str::FromStr};
 
-use chrono::Weekday;
+use jiff::civil::Weekday;
 
 use crate::{
+    Frequency, RRule, Unvalidated,
     parser::{
+        ParseError,
         content_line::parameters::parse_parameters,
         datetime::{datestring_to_date, parse_weekdays},
         str_to_weekday,
         utils::parse_str_to_vec,
-        ParseError,
     },
-    Frequency, RRule, Unvalidated,
 };
 
 use super::content_line_parts::ContentLineCaptures;
@@ -66,12 +66,12 @@ impl TryFrom<ContentLineCaptures<'_>> for RRule<Unvalidated> {
     type Error = ParseError;
 
     fn try_from(value: ContentLineCaptures) -> Result<Self, Self::Error> {
-        if let Some(parameters) = value.parameters {
-            if !parameters.is_empty() {
-                return Err(ParseError::PropertyParametersNotSupported(
-                    parameters.into(),
-                ));
-            }
+        if let Some(parameters) = value.parameters
+            && !parameters.is_empty()
+        {
+            return Err(ParseError::PropertyParametersNotSupported(
+                parameters.into(),
+            ));
         }
 
         let properties: HashMap<RRuleProperty, String> = parse_parameters(value.value)?;
@@ -81,7 +81,7 @@ impl TryFrom<ContentLineCaptures<'_>> for RRule<Unvalidated> {
 }
 
 /// Takes a map of [`RRuleProperty`] and returns an [`RRule`].
-#[allow(clippy::too_many_lines)]
+#[allow(clippy::too_many_lines, reason = "one block per RRULE part")]
 fn props_to_rrule(
     props: &HashMap<RRuleProperty, String>,
 ) -> Result<RRule<Unvalidated>, ParseError> {
@@ -118,7 +118,7 @@ fn props_to_rrule(
                 .map_err(|_| ParseError::InvalidWeekdayStart(week_start.into()))
         })
         .transpose()?
-        .unwrap_or(Weekday::Mon);
+        .unwrap_or(Weekday::Monday);
     let by_set_pos = props
         .get(&RRuleProperty::BySetPos)
         .map(|by_set_pos| {

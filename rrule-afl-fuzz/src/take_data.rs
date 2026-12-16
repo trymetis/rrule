@@ -1,8 +1,6 @@
-#![allow(clippy::module_name_repetitions)]
-
-use chrono::{DateTime, TimeZone, Utc, Weekday};
-use rrule::{NWeekday, Tz};
-use std::convert::TryInto;
+use jiff::tz::TimeZone;
+use jiff::{Timestamp, ZonedDateTime};
+use rrule::{NWeekday, Weekday};
 
 // https://doc.rust-lang.org/std/mem/fn.size_of.html
 
@@ -60,32 +58,30 @@ pub fn take_vec_i32(input: &mut &[u8]) -> Vec<i32> {
 }
 
 /// Uses 8+4+8 = 20 bytes
-pub fn take_datetime(input: &mut &[u8]) -> DateTime<Tz> {
-    use chrono::offset::LocalResult;
+pub fn take_datetime(input: &mut &[u8]) -> ZonedDateTime {
     // M1: Larger year range
-    match Utc.timestamp_opt(take_data_i64(input), take_data_u32(input)) {
-        LocalResult::None => {
-            // Will always succeed
-            let nanos: i64 = take_data_i64(input);
-            Utc.timestamp_nanos(nanos).with_timezone(&Tz::UTC)
-        }
-        LocalResult::Single(datetime) | LocalResult::Ambiguous(datetime, _) => {
-            datetime.with_timezone(&Tz::UTC)
-        }
-    }
+    let seconds = take_data_i64(input);
+    let nanoseconds = i32::try_from(take_data_u32(input) % 1_000_000_000)
+        .expect("below one billion, so it fits in an i32");
+    let timestamp = Timestamp::new(seconds, nanoseconds).unwrap_or_else(|_| {
+        // Every i64 of nanoseconds is within jiff's range (about 292 years either way).
+        Timestamp::from_nanosecond(i128::from(take_data_i64(input)))
+            .unwrap_or(Timestamp::UNIX_EPOCH)
+    });
+    timestamp.to_zoned_datetime(TimeZone::UTC)
 }
 
 /// Uses 1 byte
-/// If no bytes left it will always return default (`Mon`)
+/// If no bytes left it will always return default (`Monday`)
 pub fn take_weekday(input: &mut &[u8]) -> Weekday {
     match take_byte(input) % 7 {
-        0 => Weekday::Mon,
-        1 => Weekday::Tue,
-        2 => Weekday::Wed,
-        3 => Weekday::Thu,
-        4 => Weekday::Fri,
-        5 => Weekday::Sat,
-        _ => Weekday::Sun,
+        0 => Weekday::Monday,
+        1 => Weekday::Tuesday,
+        2 => Weekday::Wednesday,
+        3 => Weekday::Thursday,
+        4 => Weekday::Friday,
+        5 => Weekday::Saturday,
+        _ => Weekday::Sunday,
     }
 }
 
@@ -102,7 +98,7 @@ pub fn take_byte(input: &mut &[u8]) -> u8 {
 }
 
 /// Uses max 1+2+1 = 4 byte
-/// If no bytes left it will always return default (`Every(Mon)`)
+/// If no bytes left it will always return default (`Every(Monday)`)
 pub fn take_nweekday(input: &mut &[u8]) -> NWeekday {
     match take_byte(input) % 2 {
         0 => NWeekday::Every(take_weekday(input)),

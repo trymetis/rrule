@@ -4,6 +4,42 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased (`trymetis/rrule` fork)
+
+### Breaking
+
+- `chrono` and `chrono-tz` are replaced by [`jiff`](https://github.com/BurntSushi/jiff) 1.x.
+  - Date-times are `jiff::ZonedDateTime` instead of `chrono::DateTime<rrule::Tz>`.
+  - `rrule::Tz` and its ~600 zone constants are removed; use `jiff::tz::TimeZone`
+    (`TimeZone::UTC`, `TimeZone::get("Europe/Berlin")`).
+  - `rrule::Weekday` is now `jiff::civil::Weekday` (`Weekday::Monday`, not `Weekday::Mon`).
+  - `RRule::by_month` takes `Vec<u8>` month numbers (1-12), like the other `by_*` builders,
+    instead of `&[chrono::Month]`.
+  - `RRule::validate` takes `&ZonedDateTime`.
+- Floating date-times (no `TZID`, no `Z`) are no longer placed in the machine's local zone. They are
+  in `rrule::floating()` (jiff's unknown zone) and expanded on the wall clock; see `rrule::is_floating`.
+  Floating values therefore never fail to parse because of a daylight saving gap or fold.
+- The year range is `-9_999..=9_999`, jiff's range (was `-10_000..=10_000`).
+- The `tzdb-bundle-always` feature (on by default) bundles the IANA database. `tzdb-zoneinfo` and
+  `tzdb-bundle-platform` forward to jiff's features of the same name.
+
+### Fixed
+
+- `UNTIL`, `RDATE` and `EXDATE` values in a non-UTC zone are written in UTC with a `Z`. Before, the
+  wall-clock time was written with a `Z` appended, which named a different instant.
+- `DTSTART` in a zone without an IANA name (a fixed offset) is written in UTC instead of with an
+  invalid `TZID`.
+- Times in a daylight saving gap or fold while expanding use RFC 5545's rule (gap: move forward by
+  the gap; fold: the earlier instant) in every case, including zones whose transition is at midnight,
+  where an occurrence used to be dropped.
+
+### Changed
+
+- Edition 2024, resolver 3, MSRV 1.100.
+- Lints moved from `.cargo/config.toml` rustflags to `[workspace.lints]`; shared dependencies moved to
+  `[workspace.dependencies]`.
+- Dependency updates; `num-traits` dropped from the fuzzer.
+
 ## 0.14.0 (2025-04-20)
 
 - MSRV is bumped to `1.81.0` from `v1.74.0`

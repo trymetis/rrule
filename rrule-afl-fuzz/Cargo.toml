@@ -7,16 +7,14 @@ license.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
-
 [dependencies]
-afl = "*"
-chrono = "0.4.39"
-num-traits = "0.2.19"
-
-[dependencies.rrule]
-path = "../rrule"
+afl = "0.19.2"
+jiff.workspace = true
+rrule.workspace = true
 
 [features]
 default = []
 by-easter = ["rrule/by-easter"]
+
+[lints]
+workspace = true

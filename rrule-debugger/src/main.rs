@@ -1,7 +1,7 @@
 #![allow(
     clippy::cast_possible_truncation,
-    clippy::doc_markdown,
-    clippy::unwrap_used
+    clippy::unwrap_used,
+    reason = "a developer tool that reads local crash files"
 )]
 
 mod debug;
@@ -9,11 +9,10 @@ mod iter_rrule;
 mod parser_rrule;
 mod simple_logger;
 
-use chrono::DateTime;
 use clap::ArgAction;
 use clap::Parser;
+use jiff::ZonedDateTime;
 use log::LevelFilter;
-use rrule::Tz;
 
 const CRASHES_PATH: &str = "rrule-afl-fuzz/out/default/crashes/";
 
@@ -127,8 +126,8 @@ fn read_all_crash_file() -> Vec<Vec<u8>> {
     list
 }
 
-pub fn print_all_datetimes(list: &[DateTime<Tz>]) {
-    let formatter = |dt: &DateTime<Tz>| -> String { format!("    \"{}\",\n", dt.to_rfc3339()) };
+pub fn print_all_datetimes(list: &[ZonedDateTime]) {
+    let formatter = |dt: &ZonedDateTime| -> String { format!("    \"{dt}\",\n") };
     println!("[\n{}]", list.iter().map(formatter).collect::<String>(),);
 }
 

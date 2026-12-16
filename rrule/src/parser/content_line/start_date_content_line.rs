@@ -4,20 +4,17 @@ use super::{
     content_line_parts::ContentLineCaptures, date_content_line::DateParameter,
     parameters::parse_parameters,
 };
-use crate::{
-    core::Tz,
-    parser::{
-        datetime::{datestring_to_date, parse_timezone},
-        ParseError,
-    },
+use crate::parser::{
+    ParseError,
+    datetime::{datestring_to_date, parse_timezone},
 };
-
-const UTC: Tz = Tz::UTC;
+use jiff::ZonedDateTime;
+use jiff::tz::TimeZone;
 
 #[derive(Debug, PartialEq)]
 pub(crate) struct StartDateContentLine {
-    pub datetime: chrono::DateTime<Tz>,
-    pub timezone: Option<Tz>,
+    pub datetime: ZonedDateTime,
+    pub timezone: Option<TimeZone>,
     pub value: &'static str,
 }
 
@@ -37,7 +34,7 @@ impl TryFrom<&ContentLineCaptures<'_>> for StartDateContentLine {
             .map(|tz| parse_timezone(tz))
             .transpose()?;
         if timezone.is_none() && content_line.value.to_uppercase().ends_with('Z') {
-            timezone = Some(UTC);
+            timezone = Some(TimeZone::UTC);
         }
 
         let value_in_parameter = parameters.get(&DateParameter::Value);
@@ -46,17 +43,17 @@ impl TryFrom<&ContentLineCaptures<'_>> for StartDateContentLine {
         } else {
             "DATE"
         };
-        if let Some(value_in_parameter) = value_in_parameter {
-            if value_in_parameter != value {
-                return Err(ParseError::ParameterValueMismatch {
-                    parameter: "VALUE".into(),
-                    parameter_value: value_in_parameter.into(),
-                    found_value: value.into(),
-                });
-            }
+        if let Some(value_in_parameter) = value_in_parameter
+            && value_in_parameter != value
+        {
+            return Err(ParseError::ParameterValueMismatch {
+                parameter: "VALUE".into(),
+                parameter_value: value_in_parameter.into(),
+                found_value: value.into(),
+            });
         }
 
-        let datetime = datestring_to_date(content_line.value, timezone, "DTSTART")?;
+        let datetime = datestring_to_date(content_line.value, timezone.as_ref(), "DTSTART")?;
 
         Ok(Self {
             datetime,
@@ -68,9 +65,8 @@ impl TryFrom<&ContentLineCaptures<'_>> for StartDateContentLine {
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeZone;
-
     use crate::parser::content_line::PropertyName;
+    use crate::tests::common::ymd_hms;
 
     use super::*;
 
@@ -84,8 +80,8 @@ mod tests {
                     value: "19970714T123000Z",
                 },
                 StartDateContentLine {
-                    datetime: UTC.with_ymd_and_hms(1997, 7, 14, 12, 30, 0).unwrap(),
-                    timezone: Some(UTC),
+                    datetime: ymd_hms(1997, 7, 14, 12, 30, 0),
+                    timezone: Some(TimeZone::UTC),
                     value: "DATE-TIME",
                 },
             ),
@@ -96,8 +92,8 @@ mod tests {
                     value: "19970101",
                 },
                 StartDateContentLine {
-                    datetime: UTC.with_ymd_and_hms(1997, 1, 1, 0, 0, 0).unwrap(),
-                    timezone: Some(UTC),
+                    datetime: ymd_hms(1997, 1, 1, 0, 0, 0),
+                    timezone: Some(TimeZone::UTC),
                     value: "DATE",
                 },
             ),
@@ -108,8 +104,8 @@ mod tests {
                     value: "19970101",
                 },
                 StartDateContentLine {
-                    datetime: UTC.with_ymd_and_hms(1997, 1, 1, 0, 0, 0).unwrap(),
-                    timezone: Some(UTC),
+                    datetime: ymd_hms(1997, 1, 1, 0, 0, 0),
+                    timezone: Some(TimeZone::UTC),
                     value: "DATE",
                 },
             ),

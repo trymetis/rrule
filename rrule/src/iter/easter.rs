@@ -4,7 +4,10 @@ use super::masks::MASKS;
 use super::utils::is_leap_year;
 
 /// Implementation of the Gauss Easter Algorithm.
-#[allow(clippy::many_single_char_names)]
+#[allow(
+    clippy::many_single_char_names,
+    reason = "the letters follow the published algorithm"
+)]
 pub(crate) fn easter(year: i32, offset: i16) -> i32 {
     let a = year % 19;
     let b = year / 100;

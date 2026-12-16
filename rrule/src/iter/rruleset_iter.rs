@@ -1,9 +1,8 @@
-use chrono::DateTime;
-
 use super::rrule_iter::WasLimited;
-use super::{rrule_iter::RRuleIter, MAX_ITER_LOOP};
+use super::{MAX_ITER_LOOP, rrule_iter::RRuleIter};
+use crate::RRuleError;
 use crate::RRuleSet;
-use crate::{RRuleError, Tz};
+use jiff::{Timestamp, ZonedDateTime};
 use std::collections::BTreeSet;
 use std::str::FromStr;
 use std::{collections::HashMap, iter::Iterator};
@@ -11,23 +10,23 @@ use std::{collections::HashMap, iter::Iterator};
 #[derive(Debug, Clone)]
 /// Iterator over all the dates in an [`RRuleSet`].
 pub struct RRuleSetIter {
-    queue: HashMap<usize, DateTime<Tz>>,
+    queue: HashMap<usize, ZonedDateTime>,
     limited: bool,
     rrule_iters: Vec<RRuleIter>,
     exrules: Vec<RRuleIter>,
-    exdates: BTreeSet<i64>,
+    exdates: BTreeSet<Timestamp>,
     /// Sorted additional dates in descending order
-    rdates: Vec<DateTime<Tz>>,
+    rdates: Vec<ZonedDateTime>,
     was_limited: bool,
 }
 
 impl RRuleSetIter {
     fn generate_date(
-        dates: &mut Vec<DateTime<Tz>>,
+        dates: &mut Vec<ZonedDateTime>,
         exrules: &mut [RRuleIter],
-        exdates: &mut BTreeSet<i64>,
+        exdates: &mut BTreeSet<Timestamp>,
         limited: bool,
-    ) -> (Option<DateTime<Tz>>, bool) {
+    ) -> (Option<ZonedDateTime>, bool) {
         if dates.is_empty() {
             return (None, false);
         }
@@ -59,9 +58,9 @@ impl RRuleSetIter {
     fn generate(
         rrule_iter: &mut RRuleIter,
         exrules: &mut [RRuleIter],
-        exdates: &mut BTreeSet<i64>,
+        exdates: &mut BTreeSet<Timestamp>,
         limited: bool,
-    ) -> (Option<DateTime<Tz>>, bool) {
+    ) -> (Option<ZonedDateTime>, bool) {
         let mut date = match rrule_iter.next() {
             Some(d) => d,
             None => return (None, false),
@@ -91,14 +90,15 @@ impl RRuleSetIter {
     }
 
     fn is_date_excluded(
-        date: &DateTime<Tz>,
+        date: &ZonedDateTime,
         exrules: &mut [RRuleIter],
-        exdates: &mut BTreeSet<i64>,
+        exdates: &mut BTreeSet<Timestamp>,
     ) -> bool {
         for exrule in exrules {
             for exdate in exrule {
+                let past_date = exdate > *date;
                 exdates.insert(exdate.timestamp());
-                if exdate > *date {
+                if past_date {
                     break;
                 }
             }
@@ -109,10 +109,10 @@ impl RRuleSetIter {
 }
 
 impl Iterator for RRuleSetIter {
-    type Item = DateTime<Tz>;
+    type Item = ZonedDateTime;
 
     fn next(&mut self) -> Option<Self::Item> {
-        let mut next_date: Option<(usize, DateTime<Tz>)> = None;
+        let mut next_date: Option<(usize, ZonedDateTime)> = None;
 
         // If there already was an error, return the error again.
         if self.was_limited {
@@ -141,7 +141,7 @@ impl Iterator for RRuleSetIter {
             };
 
             if let Some(next_rrule_date) = next_rrule_date {
-                match next_date {
+                match next_date.take() {
                     None => next_date = Some((i, next_rrule_date)),
                     Some((idx, date)) => {
                         if date >= next_rrule_date {
@@ -196,15 +196,14 @@ impl Iterator for RRuleSetIter {
 }
 
 impl IntoIterator for &RRuleSet {
-    type Item = DateTime<Tz>;
+    type Item = ZonedDateTime;
 
     type IntoIter = RRuleSetIter;
 
     fn into_iter(self) -> Self::IntoIter {
         // Sort in decreasing order
         let mut rdates_sorted = self.rdate.clone();
-        rdates_sorted
-            .sort_by(|d1, d2| d2.partial_cmp(d1).expect("Could not order dates correctly"));
+        rdates_sorted.sort_by(|d1, d2| d2.cmp(d1));
 
         let limited = self.limited;
 
@@ -214,15 +213,15 @@ impl IntoIterator for &RRuleSet {
             rrule_iters: self
                 .rrule
                 .iter()
-                .map(|rrule| rrule.iter_with_ctx(self.dt_start, limited))
+                .map(|rrule| rrule.iter_with_ctx(&self.dt_start, limited))
                 .collect(),
             rdates: rdates_sorted,
             exrules: self
                 .exrule
                 .iter()
-                .map(|exrule| exrule.iter_with_ctx(self.dt_start, limited))
+                .map(|exrule| exrule.iter_with_ctx(&self.dt_start, limited))
                 .collect(),
-            exdates: self.exdate.iter().map(DateTime::timestamp).collect(),
+            exdates: self.exdate.iter().map(ZonedDateTime::timestamp).collect(),
             was_limited: false,
         }
     }

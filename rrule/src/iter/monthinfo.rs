@@ -1,4 +1,5 @@
 use super::{utils::pymod, yearinfo::YearInfo};
+use crate::core::WeekdayExt;
 use crate::{Frequency, NWeekday, RRule};
 
 #[derive(Debug, Clone)]
@@ -106,10 +107,11 @@ impl MonthInfo {
                             .expect("to be positive because nth_first_day_weekday is at most 6");
                         nth_first_day + pymod(a, 7)
                     };
-                    if first <= nth_weekday && nth_weekday <= last {
-                        if let Ok(nth_weekday) = usize::try_from(nth_weekday) {
-                            neg_weekday_mask[nth_weekday] = 1;
-                        }
+                    if first <= nth_weekday
+                        && nth_weekday <= last
+                        && let Ok(nth_weekday) = usize::try_from(nth_weekday)
+                    {
+                        neg_weekday_mask[nth_weekday] = 1;
                     }
                 }
             }
@@ -121,13 +123,10 @@ impl MonthInfo {
 
 #[cfg(test)]
 mod tests {
-    use chrono::{TimeZone, Weekday};
-
-    use crate::core::Tz;
+    use jiff::civil::Weekday;
 
     use super::*;
-
-    const UTC: Tz = Tz::UTC;
+    use crate::tests::common::ymd_hms;
 
     #[test]
     fn get_neg_weekday_mask_with_daily_freq() {
@@ -135,7 +134,7 @@ mod tests {
             freq: Frequency::Daily,
             ..Default::default()
         }
-        .validate(UTC.with_ymd_and_hms(1997, 1, 1, 0, 0, 0).unwrap())
+        .validate(&ymd_hms(1997, 1, 1, 0, 0, 0))
         .unwrap();
 
         let year_info = YearInfo::new(1997, &rrule);
@@ -150,7 +149,7 @@ mod tests {
             freq: Frequency::Yearly,
             ..Default::default()
         }
-        .validate(UTC.with_ymd_and_hms(1997, 1, 1, 0, 0, 0).unwrap())
+        .validate(&ymd_hms(1997, 1, 1, 0, 0, 0))
         .unwrap();
 
         let year_info = YearInfo::new(1997, &rrule);
@@ -165,26 +164,28 @@ mod tests {
         let rrule = RRule {
             freq: Frequency::Yearly,
             by_weekday: vec![
-                NWeekday::new(None, Weekday::Mon),
-                NWeekday::new(Some(-2), Weekday::Thu),
-                NWeekday::new(Some(1), Weekday::Thu),
+                NWeekday::new(None, Weekday::Monday),
+                NWeekday::new(Some(-2), Weekday::Thursday),
+                NWeekday::new(Some(1), Weekday::Thursday),
             ],
             ..Default::default()
         }
-        .validate(UTC.with_ymd_and_hms(1997, 1, 1, 0, 0, 0).unwrap())
+        .validate(&ymd_hms(1997, 1, 1, 0, 0, 0))
         .unwrap();
 
         let year_info = YearInfo::new(1997, &rrule);
 
         let neg_weekday_mask = MonthInfo::get_neg_weekday_mask(&year_info, 1, &rrule);
         assert_eq!(neg_weekday_mask.len(), year_info.year_len as usize);
-        assert!(neg_weekday_mask
-            .into_iter()
-            .enumerate()
-            .all(|(idx, val)| match idx {
-                1 | 351 => val == 1,
-                _ => val == 0,
-            }));
+        assert!(
+            neg_weekday_mask
+                .into_iter()
+                .enumerate()
+                .all(|(idx, val)| match idx {
+                    1 | 351 => val == 1,
+                    _ => val == 0,
+                })
+        );
     }
 
     #[test]
@@ -192,25 +193,27 @@ mod tests {
         let rrule = RRule {
             freq: Frequency::Monthly,
             by_weekday: vec![
-                NWeekday::new(None, Weekday::Mon),
-                NWeekday::new(Some(-2), Weekday::Thu),
-                NWeekday::new(Some(1), Weekday::Thu),
+                NWeekday::new(None, Weekday::Monday),
+                NWeekday::new(Some(-2), Weekday::Thursday),
+                NWeekday::new(Some(1), Weekday::Thursday),
             ],
             ..Default::default()
         }
-        .validate(UTC.with_ymd_and_hms(1997, 1, 1, 0, 0, 0).unwrap())
+        .validate(&ymd_hms(1997, 1, 1, 0, 0, 0))
         .unwrap();
 
         let year_info = YearInfo::new(1997, &rrule);
 
         let neg_weekday_mask = MonthInfo::get_neg_weekday_mask(&year_info, 1, &rrule);
         assert_eq!(neg_weekday_mask.len(), year_info.year_len as usize);
-        assert!(neg_weekday_mask
-            .into_iter()
-            .enumerate()
-            .all(|(idx, val)| match idx {
-                1 | 22 => val == 1,
-                _ => val == 0,
-            }));
+        assert!(
+            neg_weekday_mask
+                .into_iter()
+                .enumerate()
+                .all(|(idx, val)| match idx {
+                    1 | 22 => val == 1,
+                    _ => val == 0,
+                })
+        );
     }
 }

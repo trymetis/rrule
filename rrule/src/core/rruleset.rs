@@ -1,32 +1,31 @@
-use crate::core::datetime::datetime_to_ical_format;
 use crate::core::utils::collect_with_error;
+use crate::core::{datetime_to_ical_format, datetime_to_ical_utc_or_floating};
 use crate::parser::{ContentLine, Grammar};
-use crate::{ParseError, RRule, RRuleError, Tz};
-use chrono::DateTime;
+use crate::{ParseError, RRule, RRuleError};
+use jiff::ZonedDateTime;
 #[cfg(feature = "serde")]
-use serde_with::{serde_as, DeserializeFromStr, SerializeDisplay};
+use serde_with::{DeserializeFromStr, SerializeDisplay};
 use std::fmt::Display;
 use std::str::FromStr;
 
 /// A validated Recurrence Rule that can be used to create an iterator.
-#[cfg_attr(feature = "serde", serde_as)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(DeserializeFromStr, SerializeDisplay))]
 pub struct RRuleSet {
     /// List of rrules.
     pub(crate) rrule: Vec<RRule>,
     /// List of rdates.
-    pub(crate) rdate: Vec<DateTime<Tz>>,
+    pub(crate) rdate: Vec<ZonedDateTime>,
     /// List of exules.
     pub(crate) exrule: Vec<RRule>,
     /// List of exdates.
-    pub(crate) exdate: Vec<DateTime<Tz>>,
+    pub(crate) exdate: Vec<ZonedDateTime>,
     /// The start datetime of the recurring event.
-    pub(crate) dt_start: DateTime<Tz>,
+    pub(crate) dt_start: ZonedDateTime,
     /// If set, all returned recurrences must be before this date.
-    pub(crate) before: Option<DateTime<Tz>>,
+    pub(crate) before: Option<ZonedDateTime>,
     /// If set, all returned recurrences must be after this date.
-    pub(crate) after: Option<DateTime<Tz>>,
+    pub(crate) after: Option<ZonedDateTime>,
     /// If validation limits are enabled
     pub(crate) limited: bool,
 }
@@ -35,7 +34,7 @@ pub struct RRuleSet {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RRuleResult {
     /// List of recurrences.
-    pub dates: Vec<DateTime<Tz>>,
+    pub dates: Vec<ZonedDateTime>,
     /// It is being true if the list of dates is limited.
     /// To indicate that it can potentially contain more dates.
     pub limited: bool,
@@ -44,7 +43,7 @@ pub struct RRuleResult {
 impl RRuleSet {
     /// Creates an empty [`RRuleSet`], starting from `ds_start`.
     #[must_use]
-    pub fn new(dt_start: DateTime<Tz>) -> Self {
+    pub fn new(dt_start: ZonedDateTime) -> Self {
         Self {
             dt_start,
             rrule: vec![],
@@ -70,7 +69,7 @@ impl RRuleSet {
     ///
     /// This value will not be used if you use the `Iterator` API directly.
     #[must_use]
-    pub fn before(mut self, dt: DateTime<Tz>) -> Self {
+    pub fn before(mut self, dt: ZonedDateTime) -> Self {
         self.before = Some(dt);
         self
     }
@@ -79,7 +78,7 @@ impl RRuleSet {
     ///
     /// This value will not be used if you use the `Iterator` API directly.
     #[must_use]
-    pub fn after(mut self, dt: DateTime<Tz>) -> Self {
+    pub fn after(mut self, dt: ZonedDateTime) -> Self {
         self.after = Some(dt);
         self
     }
@@ -101,14 +100,14 @@ impl RRuleSet {
 
     /// Adds a new rdate to the set.
     #[must_use]
-    pub fn rdate(mut self, rdate: DateTime<Tz>) -> Self {
+    pub fn rdate(mut self, rdate: ZonedDateTime) -> Self {
         self.rdate.push(rdate);
         self
     }
 
     /// Adds a new exdate to the set.
     #[must_use]
-    pub fn exdate(mut self, exdate: DateTime<Tz>) -> Self {
+    pub fn exdate(mut self, exdate: ZonedDateTime) -> Self {
         self.exdate.push(exdate);
         self
     }
@@ -130,14 +129,14 @@ impl RRuleSet {
 
     /// Sets the rdates of the set.
     #[must_use]
-    pub fn set_rdates(mut self, rdates: Vec<DateTime<Tz>>) -> Self {
+    pub fn set_rdates(mut self, rdates: Vec<ZonedDateTime>) -> Self {
         self.rdate = rdates;
         self
     }
 
     /// Set the exdates of the set.
     #[must_use]
-    pub fn set_exdates(mut self, exdates: Vec<DateTime<Tz>>) -> Self {
+    pub fn set_exdates(mut self, exdates: Vec<ZonedDateTime>) -> Self {
         self.exdate = exdates;
         self
     }
@@ -156,19 +155,19 @@ impl RRuleSet {
 
     /// Returns the rdates of the set.
     #[must_use]
-    pub fn get_rdate(&self) -> &Vec<DateTime<Tz>> {
+    pub fn get_rdate(&self) -> &Vec<ZonedDateTime> {
         &self.rdate
     }
 
     /// Returns the exdates of the set.
     #[must_use]
-    pub fn get_exdate(&self) -> &Vec<DateTime<Tz>> {
+    pub fn get_exdate(&self) -> &Vec<ZonedDateTime> {
         &self.exdate
     }
 
     /// Returns the start datetime of the recurring event.
     #[must_use]
-    pub fn get_dt_start(&self) -> &DateTime<Tz> {
+    pub fn get_dt_start(&self) -> &ZonedDateTime {
         &self.dt_start
     }
 
@@ -208,25 +207,28 @@ impl RRuleSet {
     /// This method does not enforce any validation limits and might lead to
     /// very long iteration times. Please read the `SECURITY.md` for more information.
     #[must_use]
-    pub fn all_unchecked(self) -> Vec<DateTime<Tz>> {
+    pub fn all_unchecked(self) -> Vec<ZonedDateTime> {
         collect_with_error(self.into_iter(), &self.after, &self.before, true, None).dates
     }
 
     fn set_from_content_lines(self, content_lines: Vec<ContentLine>) -> Result<Self, RRuleError> {
-        let dt_start = self.dt_start;
+        let dt_start = self.dt_start.clone();
 
         content_lines.into_iter().try_fold(
             self,
             |rrule_set, content_line| match content_line {
                 ContentLine::RRule(rrule) => rrule
-                    .validate(dt_start)
+                    .validate(&dt_start)
                     .map(|rrule| rrule_set.rrule(rrule)),
-                #[allow(unused_variables)]
+                #[cfg_attr(
+                    not(feature = "exrule"),
+                    expect(unused_variables, reason = "EXRULEs are dropped without the feature")
+                )]
                 ContentLine::ExRule(exrule) => {
                     #[cfg(feature = "exrule")]
                     {
                         exrule
-                            .validate(dt_start)
+                            .validate(&dt_start)
                             .map(|exrule| rrule_set.exrule(exrule))
                     }
                     #[cfg(not(feature = "exrule"))]
@@ -299,11 +301,7 @@ impl Display for RRuleSet {
         let mut rdates = self
             .rdate
             .iter()
-            .map(|dt| {
-                let maybe_zulu = if dt.timezone().is_local() { "" } else { "Z" };
-
-                format!("{}{}", dt.format("%Y%m%dT%H%M%S"), maybe_zulu)
-            })
+            .map(datetime_to_ical_utc_or_floating)
             .collect::<Vec<_>>()
             .join(",");
         if !rdates.is_empty() {
@@ -324,11 +322,7 @@ impl Display for RRuleSet {
         let mut exdates = self
             .exdate
             .iter()
-            .map(|dt| {
-                let maybe_zulu = if dt.timezone().is_local() { "" } else { "Z" };
-
-                format!("{}{}", dt.format("%Y%m%dT%H%M%S"), maybe_zulu)
-            })
+            .map(datetime_to_ical_utc_or_floating)
             .collect::<Vec<_>>()
             .join(",");
         if !exdates.is_empty() {
@@ -345,9 +339,8 @@ impl Display for RRuleSet {
 mod tests {
     use std::str::FromStr;
 
-    use chrono::{Month, TimeZone};
-
-    use crate::{Frequency, RRule, RRuleSet, Tz};
+    use crate::tests::common::ymd_hms;
+    use crate::{Frequency, RRule, RRuleSet};
 
     #[test]
     fn rruleset_string_roundtrip() {
@@ -355,49 +348,47 @@ mod tests {
         let rruleset = RRuleSet::from_str(rruleset_str).unwrap();
 
         // Check start date
-        let dt_start = Tz::UTC.with_ymd_and_hms(2012, 2, 1, 9, 30, 0).unwrap();
+        let dt_start = ymd_hms(2012, 2, 1, 9, 30, 0);
         assert_eq!(rruleset.dt_start, dt_start);
 
         // Check rrule
         assert_eq!(
             rruleset.rrule,
-            vec![RRule::new(Frequency::Daily)
-                .count(3)
-                .validate(dt_start)
-                .unwrap()]
+            vec![
+                RRule::new(Frequency::Daily)
+                    .count(3)
+                    .validate(&dt_start)
+                    .unwrap()
+            ]
         );
 
         // Check rdate
         assert_eq!(
             rruleset.rdate,
-            vec![
-                Tz::UTC.with_ymd_and_hms(1997, 1, 1, 0, 0, 0).unwrap(),
-                Tz::UTC.with_ymd_and_hms(1997, 1, 20, 0, 0, 0).unwrap()
-            ]
+            vec![ymd_hms(1997, 1, 1, 0, 0, 0), ymd_hms(1997, 1, 20, 0, 0, 0)]
         );
 
         // Check exrule
         assert_eq!(
             rruleset.exrule,
-            vec![RRule::new(Frequency::Yearly)
-                .count(8)
-                .by_month(&[Month::June, Month::July])
-                .validate(dt_start)
-                .unwrap()]
+            vec![
+                RRule::new(Frequency::Yearly)
+                    .count(8)
+                    .by_month(vec![6, 7])
+                    .validate(&dt_start)
+                    .unwrap()
+            ]
         );
 
         // Check exdate
-        assert_eq!(
-            rruleset.exdate,
-            vec![Tz::UTC.with_ymd_and_hms(1997, 1, 21, 0, 0, 0).unwrap()]
-        );
+        assert_eq!(rruleset.exdate, vec![ymd_hms(1997, 1, 21, 0, 0, 0)]);
 
         // Serialize to string again
         assert_eq!(rruleset.to_string(), rruleset_str);
     }
 
     #[test]
-    fn respect_local_timezone_in_exdates_rdates() {
+    fn respect_floating_time_in_exdates_rdates() {
         let rruleset_str = "DTSTART:20120201T093000Z\nRRULE:FREQ=DAILY;COUNT=3;BYHOUR=9;BYMINUTE=30;BYSECOND=0\nRDATE;VALUE=DATE-TIME:19970101T000000,19970120T000000\nEXRULE:FREQ=YEARLY;COUNT=8;BYMONTH=6,7;BYMONTHDAY=1;BYHOUR=9;BYMINUTE=30;BYSECOND=0\nEXDATE;VALUE=DATE-TIME:19970121T000000";
         let rruleset = RRuleSet::from_str(rruleset_str).unwrap();
 

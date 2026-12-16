@@ -1,5 +1,5 @@
-use crate::tests::common;
 use crate::RRuleSet;
+use crate::tests::common;
 
 /// Monthly on the 31st of the month
 #[test]

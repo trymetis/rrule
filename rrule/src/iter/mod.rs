@@ -1,5 +1,3 @@
-#![allow(clippy::module_name_repetitions)]
-
 mod checks;
 mod counter_date;
 mod easter;

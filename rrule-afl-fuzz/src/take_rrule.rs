@@ -1,8 +1,4 @@
-#![allow(clippy::wildcard_imports, clippy::module_name_repetitions)]
-
 use crate::take_data::*;
-use chrono::Month;
-use num_traits::cast::FromPrimitive;
 use rrule::{Frequency, RRule, RRuleSet};
 
 /// This function uses the data to construct a deterministic input for [`RRuleSet`].
@@ -62,7 +58,8 @@ pub fn take_rrule_from_data(mut data: &[u8]) -> Option<RRuleSet> {
     let by_set_pos = take_vec_i32(&mut data);
     let by_month = take_vec_u8(&mut data)
         .iter()
-        .filter_map(|x| Month::from_u8(*x))
+        .copied()
+        .filter(|month| (1..=12).contains(month))
         .collect::<Vec<_>>();
     let by_month_day = take_vec_i8(&mut data);
     let _by_n_month_day = take_vec_i8(&mut data);
@@ -84,7 +81,7 @@ pub fn take_rrule_from_data(mut data: &[u8]) -> Option<RRuleSet> {
         .interval(interval)
         .week_start(week_start)
         .by_set_pos(by_set_pos)
-        .by_month(&by_month)
+        .by_month(by_month)
         .by_month_day(by_month_day)
         .by_year_day(by_year_day)
         .by_week_no(by_week_no)
@@ -109,7 +106,7 @@ pub fn take_rrule_from_data(mut data: &[u8]) -> Option<RRuleSet> {
     match rrule.build(dt_start) {
         Ok(rrule) => Some(rrule),
         Err(err) => {
-            println!("{}", err);
+            println!("{err}");
             None
         }
     }

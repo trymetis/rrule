@@ -2,13 +2,11 @@ use std::{collections::HashMap, str::FromStr};
 
 use log::warn;
 
-use crate::{
-    parser::{
-        datetime::{datestring_to_date, parse_timezone},
-        ParseError,
-    },
-    Tz,
+use crate::parser::{
+    ParseError,
+    datetime::{datestring_to_date, parse_timezone},
 };
+use jiff::ZonedDateTime;
 
 use super::{content_line_parts::ContentLineCaptures, parameters::parse_parameters};
 
@@ -31,7 +29,7 @@ impl FromStr for DateParameter {
     }
 }
 
-impl TryFrom<ContentLineCaptures<'_>> for Vec<chrono::DateTime<Tz>> {
+impl TryFrom<ContentLineCaptures<'_>> for Vec<ZonedDateTime> {
     type Error = ParseError;
 
     fn try_from(value: ContentLineCaptures) -> Result<Self, Self::Error> {
@@ -79,7 +77,7 @@ impl TryFrom<ContentLineCaptures<'_>> for Vec<chrono::DateTime<Tz>> {
             if val.is_empty() {
                 continue;
             }
-            let datetime = datestring_to_date(val, timezone, &property)?;
+            let datetime = datestring_to_date(val, timezone.as_ref(), &property)?;
             dates.push(datetime);
         }
 
@@ -89,13 +87,11 @@ impl TryFrom<ContentLineCaptures<'_>> for Vec<chrono::DateTime<Tz>> {
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeZone;
-
-    use crate::{core::Tz, parser::content_line::PropertyName};
+    use crate::parser::content_line::PropertyName;
+    use crate::tests::common::ymd_hms;
+    use jiff::civil::date;
 
     use super::*;
-
-    const UTC: Tz = Tz::UTC;
 
     #[test]
     fn parses_date_content_line() {
@@ -106,7 +102,7 @@ mod tests {
                     parameters: None,
                     value: "19970714T123000Z",
                 },
-                vec![UTC.with_ymd_and_hms(1997, 7, 14, 12, 30, 0).unwrap()],
+                vec![ymd_hms(1997, 7, 14, 12, 30, 0)],
             ),
             (
                 ContentLineCaptures {
@@ -114,7 +110,12 @@ mod tests {
                     parameters: None,
                     value: "19970714T123000",
                 },
-                vec![Tz::LOCAL.with_ymd_and_hms(1997, 7, 14, 12, 30, 0).unwrap()],
+                vec![
+                    date(1997, 7, 14)
+                        .at(12, 30, 0, 0)
+                        .to_zoned_datetime(crate::floating())
+                        .unwrap(),
+                ],
             ),
             (
                 ContentLineCaptures {
@@ -123,10 +124,10 @@ mod tests {
                     value: "19970101,19970120,19970217,19970421",
                 },
                 vec![
-                    UTC.with_ymd_and_hms(1997, 1, 1, 0, 0, 0).unwrap(),
-                    UTC.with_ymd_and_hms(1997, 1, 20, 0, 0, 0).unwrap(),
-                    UTC.with_ymd_and_hms(1997, 2, 17, 0, 0, 0).unwrap(),
-                    UTC.with_ymd_and_hms(1997, 4, 21, 0, 0, 0).unwrap(),
+                    ymd_hms(1997, 1, 1, 0, 0, 0),
+                    ymd_hms(1997, 1, 20, 0, 0, 0),
+                    ymd_hms(1997, 2, 17, 0, 0, 0),
+                    ymd_hms(1997, 4, 21, 0, 0, 0),
                 ],
             ),
         ];

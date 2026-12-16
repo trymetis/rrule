@@ -1,5 +1,6 @@
 use crate::RRuleResult;
-use crate::{iter::rrule_iter::WasLimited, Tz};
+use crate::iter::rrule_iter::WasLimited;
+use jiff::ZonedDateTime;
 use std::ops::{
     Bound::{Excluded, Unbounded},
     RangeBounds,
@@ -11,13 +12,13 @@ use std::ops::{
 /// otherwise the second value of the return tuple will be `None`.
 pub(super) fn collect_with_error<T>(
     mut iterator: T,
-    start: &Option<chrono::DateTime<Tz>>,
-    end: &Option<chrono::DateTime<Tz>>,
+    start: &Option<ZonedDateTime>,
+    end: &Option<ZonedDateTime>,
     inclusive: bool,
     limit: Option<u16>,
 ) -> RRuleResult
 where
-    T: Iterator<Item = chrono::DateTime<Tz>> + WasLimited,
+    T: Iterator<Item = ZonedDateTime> + WasLimited,
 {
     let mut list = vec![];
     let mut was_limited = false;
@@ -25,10 +26,11 @@ where
     // Once a limit is tripped it will break in the `None` case.
     while limit.is_none() || matches!(limit, Some(limit) if usize::from(limit) > list.len()) {
         if let Some(value) = iterator.next() {
+            let reached_the_end = has_reached_the_end(&value, end, inclusive);
             if is_in_range(&value, start, end, inclusive) {
                 list.push(value);
             }
-            if has_reached_the_end(&value, end, inclusive) {
+            if reached_the_end {
                 // Date is after end date, so can stop iterating
                 break;
             }
@@ -47,11 +49,7 @@ where
 }
 
 /// Checks if `date` is after `end`.
-fn has_reached_the_end(
-    date: &chrono::DateTime<Tz>,
-    end: &Option<chrono::DateTime<Tz>>,
-    inclusive: bool,
-) -> bool {
+fn has_reached_the_end(date: &ZonedDateTime, end: &Option<ZonedDateTime>, inclusive: bool) -> bool {
     if inclusive {
         match end {
             Some(end) => !(..=end).contains(&date),
@@ -67,9 +65,9 @@ fn has_reached_the_end(
 
 /// Helper function to determine if a date is within a given range.
 pub(super) fn is_in_range(
-    date: &chrono::DateTime<Tz>,
-    start: &Option<chrono::DateTime<Tz>>,
-    end: &Option<chrono::DateTime<Tz>>,
+    date: &ZonedDateTime,
+    start: &Option<ZonedDateTime>,
+    end: &Option<ZonedDateTime>,
     inclusive: bool,
 ) -> bool {
     // Should it include or not include the start and/or end date?
@@ -92,104 +90,110 @@ pub(super) fn is_in_range(
 
 #[cfg(test)]
 mod tests {
-    use crate::core::Tz;
-
     use super::*;
-    use chrono::TimeZone;
-
-    const UTC: Tz = Tz::UTC;
+    use crate::tests::common::ymd_hms;
 
     #[test]
     fn in_range_exclusive_start_to_end() {
         let inclusive = false;
-        let start = UTC.with_ymd_and_hms(2021, 10, 1, 8, 0, 0).unwrap();
-        let end = UTC.with_ymd_and_hms(2021, 10, 1, 10, 0, 0).unwrap();
+        let start = ymd_hms(2021, 10, 1, 8, 0, 0);
+        let end = ymd_hms(2021, 10, 1, 10, 0, 0);
 
         // In middle
         assert!(is_in_range(
-            &UTC.with_ymd_and_hms(2021, 10, 1, 9, 0, 0).unwrap(),
-            &Some(start),
-            &Some(end),
+            &ymd_hms(2021, 10, 1, 9, 0, 0),
+            &Some(start.clone()),
+            &Some(end.clone()),
             inclusive,
         ));
         // To small
         assert!(!is_in_range(
-            &UTC.with_ymd_and_hms(2021, 10, 1, 7, 0, 0).unwrap(),
-            &Some(start),
-            &Some(end),
+            &ymd_hms(2021, 10, 1, 7, 0, 0),
+            &Some(start.clone()),
+            &Some(end.clone()),
             inclusive,
         ));
         // To big
         assert!(!is_in_range(
-            &UTC.with_ymd_and_hms(2021, 10, 1, 11, 0, 0).unwrap(),
-            &Some(start),
-            &Some(end),
+            &ymd_hms(2021, 10, 1, 11, 0, 0),
+            &Some(start.clone()),
+            &Some(end.clone()),
             inclusive,
         ));
         // Equal to end
-        assert!(!is_in_range(&end, &Some(start), &Some(end), inclusive));
+        assert!(!is_in_range(
+            &end,
+            &Some(start.clone()),
+            &Some(end.clone()),
+            inclusive
+        ));
         // Equal to start
-        assert!(!is_in_range(&start, &Some(start), &Some(end), inclusive));
+        assert!(!is_in_range(
+            &start,
+            &Some(start.clone()),
+            &Some(end.clone()),
+            inclusive
+        ));
     }
 
     #[test]
     fn in_range_exclusive_start() {
         let inclusive = false;
-        let start = UTC.with_ymd_and_hms(2021, 10, 1, 8, 0, 0).unwrap();
+        let start = ymd_hms(2021, 10, 1, 8, 0, 0);
 
         // Just after
         assert!(is_in_range(
-            &UTC.with_ymd_and_hms(2021, 10, 1, 9, 0, 0).unwrap(),
-            &Some(start),
+            &ymd_hms(2021, 10, 1, 9, 0, 0),
+            &Some(start.clone()),
             &None,
             inclusive,
         ));
         // To small
         assert!(!is_in_range(
-            &UTC.with_ymd_and_hms(2021, 10, 1, 7, 0, 0).unwrap(),
-            &Some(start),
+            &ymd_hms(2021, 10, 1, 7, 0, 0),
+            &Some(start.clone()),
             &None,
             inclusive,
         ));
         // Bigger
         assert!(is_in_range(
-            &UTC.with_ymd_and_hms(2021, 10, 2, 8, 0, 0).unwrap(),
-            &Some(start),
+            &ymd_hms(2021, 10, 2, 8, 0, 0),
+            &Some(start.clone()),
             &None,
             inclusive,
         ));
         // Equal to start
-        assert!(!is_in_range(&start, &Some(start), &None, inclusive));
+        assert!(!is_in_range(&start, &Some(start.clone()), &None, inclusive));
     }
 
     #[test]
     fn in_range_exclusive_end() {
         let inclusive = false;
-        let end = UTC.with_ymd_and_hms(2021, 10, 1, 10, 0, 0).unwrap();
+        let end = ymd_hms(2021, 10, 1, 10, 0, 0);
 
         // Just before
         assert!(is_in_range(
-            &UTC.with_ymd_and_hms(2021, 10, 1, 9, 0, 0).unwrap(),
+            &ymd_hms(2021, 10, 1, 9, 0, 0),
             &None,
-            &Some(end),
+            &Some(end.clone()),
             inclusive,
         ));
         // Smaller
         assert!(is_in_range(
-            &UTC.with_ymd_and_hms(2021, 9, 20, 10, 0, 0).unwrap(),
+            &ymd_hms(2021, 9, 20, 10, 0, 0),
             &None,
-            &Some(end),
+            &Some(end.clone()),
             inclusive,
         ));
         // Bigger
         assert!(!is_in_range(
-            &UTC.with_ymd_and_hms(2021, 10, 2, 8, 0, 0).unwrap(),
+            &ymd_hms(2021, 10, 2, 8, 0, 0),
             &None,
-            &Some(end),
+            &Some(end.clone()),
             inclusive,
         ));
         // Equal to end
-        assert!(!is_in_range(&end, &None, &Some(end), inclusive));
+        assert!(!is_in_range(&end, &None, &Some(end.clone()), inclusive));
     }
 
     #[test]
@@ -198,21 +202,21 @@ mod tests {
 
         // Some date
         assert!(is_in_range(
-            &UTC.with_ymd_and_hms(2021, 10, 1, 9, 0, 0).unwrap(),
+            &ymd_hms(2021, 10, 1, 9, 0, 0),
             &None,
             &None,
             inclusive,
         ));
         // Smaller
         assert!(is_in_range(
-            &UTC.with_ymd_and_hms(2021, 9, 20, 10, 0, 0).unwrap(),
+            &ymd_hms(2021, 9, 20, 10, 0, 0),
             &None,
             &None,
             inclusive,
         ));
         // Bigger
         assert!(is_in_range(
-            &UTC.with_ymd_and_hms(2021, 10, 2, 8, 0, 0).unwrap(),
+            &ymd_hms(2021, 10, 2, 8, 0, 0),
             &None,
             &None,
             inclusive,
@@ -224,94 +228,104 @@ mod tests {
     #[test]
     fn in_range_inclusive_start_to_end() {
         let inclusive = true;
-        let start = UTC.with_ymd_and_hms(2021, 10, 1, 8, 0, 0).unwrap();
-        let end = UTC.with_ymd_and_hms(2021, 10, 1, 10, 0, 0).unwrap();
+        let start = ymd_hms(2021, 10, 1, 8, 0, 0);
+        let end = ymd_hms(2021, 10, 1, 10, 0, 0);
 
         // In middle
         assert!(is_in_range(
-            &UTC.with_ymd_and_hms(2021, 10, 1, 9, 0, 0).unwrap(),
-            &Some(start),
-            &Some(end),
+            &ymd_hms(2021, 10, 1, 9, 0, 0),
+            &Some(start.clone()),
+            &Some(end.clone()),
             inclusive,
         ));
         // To small
         assert!(!is_in_range(
-            &UTC.with_ymd_and_hms(2021, 10, 1, 7, 0, 0).unwrap(),
-            &Some(start),
-            &Some(end),
+            &ymd_hms(2021, 10, 1, 7, 0, 0),
+            &Some(start.clone()),
+            &Some(end.clone()),
             inclusive,
         ));
         // To big
         assert!(!is_in_range(
-            &UTC.with_ymd_and_hms(2021, 10, 1, 11, 0, 0).unwrap(),
-            &Some(start),
-            &Some(end),
+            &ymd_hms(2021, 10, 1, 11, 0, 0),
+            &Some(start.clone()),
+            &Some(end.clone()),
             inclusive,
         ));
         // Equal to end
-        assert!(is_in_range(&end, &Some(start), &Some(end), inclusive));
+        assert!(is_in_range(
+            &end,
+            &Some(start.clone()),
+            &Some(end.clone()),
+            inclusive
+        ));
         // Equal to start
-        assert!(is_in_range(&start, &Some(start), &Some(end), inclusive));
+        assert!(is_in_range(
+            &start,
+            &Some(start.clone()),
+            &Some(end.clone()),
+            inclusive
+        ));
     }
 
     #[test]
     fn in_range_inclusive_start() {
         let inclusive = true;
-        let start = UTC.with_ymd_and_hms(2021, 10, 1, 8, 0, 0).unwrap();
+        let start = ymd_hms(2021, 10, 1, 8, 0, 0);
 
         // Just after
         assert!(is_in_range(
-            &UTC.with_ymd_and_hms(2021, 10, 1, 9, 0, 0).unwrap(),
-            &Some(start),
+            &ymd_hms(2021, 10, 1, 9, 0, 0),
+            &Some(start.clone()),
             &None,
             inclusive,
         ));
         // To small
         assert!(!is_in_range(
-            &UTC.with_ymd_and_hms(2021, 10, 1, 7, 0, 0).unwrap(),
-            &Some(start),
+            &ymd_hms(2021, 10, 1, 7, 0, 0),
+            &Some(start.clone()),
             &None,
             inclusive,
         ));
         // Bigger
         assert!(is_in_range(
-            &UTC.with_ymd_and_hms(2021, 10, 2, 8, 0, 0).unwrap(),
-            &Some(start),
+            &ymd_hms(2021, 10, 2, 8, 0, 0),
+            &Some(start.clone()),
             &None,
             inclusive,
         ));
         // Equal to start
-        assert!(is_in_range(&start, &Some(start), &None, inclusive));
+        assert!(is_in_range(&start, &Some(start.clone()), &None, inclusive));
     }
 
     #[test]
     fn in_range_inclusive_end() {
         let inclusive = true;
-        let end = UTC.with_ymd_and_hms(2021, 10, 1, 10, 0, 0).unwrap();
+        let end = ymd_hms(2021, 10, 1, 10, 0, 0);
 
         // Just before
         assert!(is_in_range(
-            &UTC.with_ymd_and_hms(2021, 10, 1, 9, 0, 0).unwrap(),
+            &ymd_hms(2021, 10, 1, 9, 0, 0),
             &None,
-            &Some(end),
+            &Some(end.clone()),
             inclusive,
         ));
         // Smaller
         assert!(is_in_range(
-            &UTC.with_ymd_and_hms(2021, 9, 20, 10, 0, 0).unwrap(),
+            &ymd_hms(2021, 9, 20, 10, 0, 0),
             &None,
-            &Some(end),
+            &Some(end.clone()),
             inclusive,
         ));
         // Bigger
         assert!(!is_in_range(
-            &UTC.with_ymd_and_hms(2021, 10, 2, 8, 0, 0).unwrap(),
+            &ymd_hms(2021, 10, 2, 8, 0, 0),
             &None,
-            &Some(end),
+            &Some(end.clone()),
             inclusive,
         ));
         // Equal to end
-        assert!(is_in_range(&end, &None, &Some(end), inclusive));
+        assert!(is_in_range(&end, &None, &Some(end.clone()), inclusive));
     }
 
     #[test]
@@ -320,21 +334,21 @@ mod tests {
 
         // Some date
         assert!(is_in_range(
-            &UTC.with_ymd_and_hms(2021, 10, 1, 9, 0, 0).unwrap(),
+            &ymd_hms(2021, 10, 1, 9, 0, 0),
             &None,
             &None,
             inclusive,
         ));
         // Smaller
         assert!(is_in_range(
-            &UTC.with_ymd_and_hms(2021, 9, 20, 10, 0, 0).unwrap(),
+            &ymd_hms(2021, 9, 20, 10, 0, 0),
             &None,
             &None,
             inclusive,
         ));
         // Bigger
         assert!(is_in_range(
-            &UTC.with_ymd_and_hms(2021, 10, 2, 8, 0, 0).unwrap(),
+            &ymd_hms(2021, 10, 2, 8, 0, 0),
             &None,
             &None,
             inclusive,
