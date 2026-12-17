@@ -1,3 +1,4 @@
+use crate::tests::common::CheckIterFrom;
 use crate::tests::common::{check_occurrences, test_recurring_rrule_set, ymd_hms};
 use crate::{Frequency, NWeekday, RRule, RRuleSet, Weekday};
 
@@ -147,7 +148,7 @@ fn rrule_and_exdate_2() {
         EXDATE;TZID=Europe/Paris:20201228T093000,20210125T093000,20210208T093000"
         .parse::<RRuleSet>()
         .unwrap()
-        .all(u16::MAX)
+        .checked_all(u16::MAX)
         .dates;
     // This results in the following set (minus exdate)
     // [
@@ -245,7 +246,7 @@ fn before() {
         .before(ymd_hms(2015, 9, 2, 9, 0, 0));
 
     assert_eq!(
-        set.all_unchecked().last().unwrap().clone(),
+        set.checked_all_unchecked().last().unwrap().clone(),
         ymd_hms(2015, 9, 2, 9, 0, 0),
     );
 }
@@ -283,7 +284,7 @@ fn after() {
         .exrule(exrule)
         .after(ymd_hms(2000, 9, 2, 9, 0, 0));
 
-    assert_eq!(set.all(1).dates[0], ymd_hms(2007, 9, 2, 9, 0, 0),);
+    assert_eq!(set.checked_all(1).dates[0], ymd_hms(2007, 9, 2, 9, 0, 0),);
 }
 
 #[test]
@@ -321,7 +322,7 @@ fn between() {
         .before(ymd_hms(2010, 9, 2, 9, 0, 0));
 
     check_occurrences(
-        &set.all(u16::MAX).dates,
+        &set.checked_all(u16::MAX).dates,
         &[
             "2007-09-02T09:00:00+00:00",
             "2008-09-02T09:00:00+00:00",

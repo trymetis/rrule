@@ -1,7 +1,5 @@
-use std::collections::HashSet;
-
 use jiff::ZonedDateTime;
-use jiff::civil::Weekday;
+use jiff::civil::{DateTime, Weekday};
 
 use crate::core::WeekdayExt;
 use crate::{Frequency, RRule, RRuleError};
@@ -9,12 +7,12 @@ use crate::{Frequency, RRule, RRuleError};
 use super::{
     checks,
     masks::MASKS,
-    operation_errors::{checked_add_u32, checked_mul_u32},
     utils::{first_day_of_year, is_leap_year},
 };
 
-const MINUTES_IN_A_DAY: u32 = 60 * 24;
-const SECONDS_IN_A_DAY: u32 = 60 * 60 * 24;
+const SECONDS_IN_A_MINUTE: u32 = 60;
+const SECONDS_IN_AN_HOUR: u32 = 60 * 60;
+const SECONDS_IN_A_DAY: u64 = 60 * 60 * 24;
 
 /// A simple date time type used during iteration.
 #[derive(Debug, Clone, PartialEq)]
@@ -132,7 +130,7 @@ impl DateTimeIter {
         }
     }
 
-    fn fix_day(&mut self) -> Result<(), RRuleError> {
+    pub(crate) fn fix_day(&mut self) -> Result<(), RRuleError> {
         if self.day <= 28 {
             return Ok(());
         }
@@ -162,44 +160,19 @@ impl DateTimeIter {
         by_hour: &[u8],
         increment_day: bool,
     ) -> Result<(), RRuleError> {
-        if increment_day {
-            // Jump to one iteration before the next day
-            let temp_value = (23 - self.hour) / u32::from(interval);
-            self.hour += checked_mul_u32(
-                temp_value,
-                u32::from(interval),
-                Some("please decrease `INTERVAL`"),
-            )?;
-        }
-
-        let mut prev_hours = HashSet::new();
-        loop {
-            self.hour = checked_add_u32(
-                self.hour,
-                u32::from(interval),
-                Some("please decrease `INTERVAL`"),
-            )?;
-            let new_hours = u8::try_from(self.hour % 24).expect("range 0-23 is covered by u8");
-            if by_hour.is_empty() || by_hour.contains(&new_hours) {
-                break;
-            }
-            if prev_hours.contains(&new_hours) {
-                return Err(RRuleError::new_iter_err(
-                    "Infinite loop detected. It can be resolved by changing `BYHOUR` or `INTERVAL`",
-                ));
-            }
-            prev_hours.insert(new_hours);
-        }
-
-        let new_days = u16::try_from(self.hour / 24).map_err(|_| {
-            RRuleError::new_iter_err("unexpected high hour, please decrease the interval")
-        })?;
-        self.hour %= 24;
-        if new_days > 0 {
-            self.increment_daily(new_days)
-        } else {
-            Ok(())
-        }
+        self.increment_time(
+            SECONDS_IN_AN_HOUR,
+            interval,
+            by_hour,
+            &[],
+            &[],
+            increment_day,
+        )
+        .map_err(|()| {
+            RRuleError::new_iter_err(
+                "Infinite loop detected. It can be resolved by changing `BYHOUR` or `INTERVAL`",
+            )
+        })?
     }
 
     fn increment_minutely(
@@ -209,46 +182,19 @@ impl DateTimeIter {
         by_minute: &[u8],
         increment_day: bool,
     ) -> Result<(), RRuleError> {
-        if increment_day {
-            // Jump to one iteration before the next day
-            let minutes_total = self.hour * 60 + self.minute;
-            let temp_value = (MINUTES_IN_A_DAY - 1 - minutes_total) / u32::from(interval);
-            self.minute += checked_mul_u32(
-                temp_value,
-                u32::from(interval),
-                Some("please decrease `INTERVAL`"),
-            )?;
-        }
-
-        let mut prev_values = HashSet::new();
-        loop {
-            self.minute += u32::from(interval);
-            let hours_div = u16::try_from(self.minute / 60).map_err(|_| {
-                RRuleError::new_iter_err("unexpected high minute, please decrease interval")
-            })?;
-            if hours_div > 0 {
-                self.minute %= 60;
-                self.increment_hourly(hours_div, by_hour, increment_day)?;
-            }
-
-            let hours = u8::try_from(self.hour % 24).expect("range 0-23 is covered by u8");
-            let minutes = u8::try_from(self.minute % 60).expect("range 0-59 is covered by u8");
-
-            if (by_hour.is_empty() || by_hour.contains(&hours))
-                && (by_minute.is_empty() || by_minute.contains(&minutes))
-            {
-                break;
-            }
-
-            if prev_values.contains(&(hours, minutes)) {
-                return Err(RRuleError::new_iter_err(
-                    "Infinite loop detected. It can be resolved by changing `BYMINUTE`, `BYHOUR` or `INTERVAL`",
-                ));
-            }
-            prev_values.insert((hours, minutes));
-        }
-
-        Ok(())
+        self.increment_time(
+            SECONDS_IN_A_MINUTE,
+            interval,
+            by_hour,
+            by_minute,
+            &[],
+            increment_day,
+        )
+        .map_err(|()| {
+            RRuleError::new_iter_err(
+                "Infinite loop detected. It can be resolved by changing `BYMINUTE`, `BYHOUR` or `INTERVAL`",
+            )
+        })?
     }
 
     fn increment_secondly(
@@ -259,53 +205,113 @@ impl DateTimeIter {
         by_second: &[u8],
         increment_day: bool,
     ) -> Result<(), RRuleError> {
+        self.increment_time(1, interval, by_hour, by_minute, by_second, increment_day)
+            .map_err(|()| {
+                RRuleError::new_iter_err(
+                    "Infinite loop detected. It can be resolved by changing `BYSECOND`, `BYMINUTE`, `BYHOUR` or `INTERVAL`",
+                )
+            })?
+    }
+
+    /// Steps the time of day by `interval` units of `unit_seconds` until the hour, minute and
+    /// second pass `by_hour`, `by_minute` and `by_second` (an empty list passes everything).
+    ///
+    /// Every step is exactly `interval` units, so the counter always stays a whole number of
+    /// intervals from `DTSTART` on the wall clock, as RFC 5545 counts them. With
+    /// `increment_day`, it first moves to the last step of the current day, because the
+    /// iterator already knows that no time on this day can match.
+    ///
+    /// A step in an hour (or minute) that `by_hour` (or `by_minute`) rules out skips to the
+    /// last step inside it, as `increment_day` does for a day: every time it passes over has
+    /// the same hour (or minute), so none could match.
+    ///
+    /// The outer `Err` is the infinite loop: the times of day repeat every
+    /// `86400 / gcd(step, 86400)` steps, so once that much time has passed without a match,
+    /// none ever will. The inner result is a date overflow.
+    fn increment_time(
+        &mut self,
+        unit_seconds: u32,
+        interval: u16,
+        by_hour: &[u8],
+        by_minute: &[u8],
+        by_second: &[u8],
+        increment_day: bool,
+    ) -> Result<Result<(), RRuleError>, ()> {
+        let step = u64::from(interval) * u64::from(unit_seconds);
+        let mut time = u64::from(
+            self.hour * SECONDS_IN_AN_HOUR + self.minute * SECONDS_IN_A_MINUTE + self.second,
+        );
         if increment_day {
             // Jump to one iteration before the next day
-            let total_seconds = self.hour * 3600 + self.minute * 60 + self.second;
-            let temp_value = (SECONDS_IN_A_DAY - 1 - total_seconds) / u32::from(interval);
-            self.second += checked_mul_u32(
-                temp_value,
-                u32::from(interval),
-                Some("please decrease `INTERVAL`"),
-            )?;
+            time += (SECONDS_IN_A_DAY - 1 - time) / step * step;
         }
 
-        let mut prev_values = HashSet::new();
-        loop {
-            self.second += u32::from(interval);
-            let minutes_div = u16::try_from(self.second / 60).map_err(|_| {
-                RRuleError::new_iter_err("unexpected high second, please decrease interval")
-            })?;
-            if minutes_div > 0 {
-                self.second %= 60;
-                self.increment_minutely(minutes_div, by_hour, by_minute, increment_day)?;
-            }
+        let mut days = 0;
+        let cycle = SECONDS_IN_A_DAY / gcd(step, SECONDS_IN_A_DAY) * step;
+        let mut advanced = 0;
+        let (hour, minute, second) = loop {
+            time += step;
+            advanced += step;
+            days += time / SECONDS_IN_A_DAY;
+            time %= SECONDS_IN_A_DAY;
 
-            let hours = u8::try_from(self.hour % 24).expect("range 0-23 is covered by u8");
-            let minutes = u8::try_from(self.minute % 60).expect("range 0-59 is covered by u8");
-            let seconds = u8::try_from(self.second % 60).expect("range 0-59 is covered by u8");
-
-            if (by_hour.is_empty() || by_hour.contains(&hours))
-                && (by_minute.is_empty() || by_minute.contains(&minutes))
-                && (by_second.is_empty() || by_second.contains(&seconds))
+            let part = |unit: u32, modulo: u64| {
+                u8::try_from(time / u64::from(unit) % modulo).expect("below 60, so it fits in a u8")
+            };
+            let (hour, minute, second) = (
+                part(SECONDS_IN_AN_HOUR, 24),
+                part(SECONDS_IN_A_MINUTE, 60),
+                part(1, 60),
+            );
+            if (by_hour.is_empty() || by_hour.contains(&hour))
+                && (by_minute.is_empty() || by_minute.contains(&minute))
+                && (by_second.is_empty() || by_second.contains(&second))
             {
-                break;
+                break (hour, minute, second);
+            }
+            if advanced >= cycle {
+                return Err(());
             }
 
-            if prev_values.contains(&(hours, minutes, seconds)) {
-                return Err(RRuleError::new_iter_err(
-                    "Infinite loop detected. It can be resolved by changing `BYSECOND`, `BYMINUTE`, `BYHOUR` or `INTERVAL`",
-                ));
-            }
-            prev_values.insert((hours, minutes, seconds));
+            let unit = if !by_hour.is_empty() && !by_hour.contains(&hour) {
+                u64::from(SECONDS_IN_AN_HOUR)
+            } else if !by_minute.is_empty() && !by_minute.contains(&minute) {
+                u64::from(SECONDS_IN_A_MINUTE)
+            } else {
+                continue;
+            };
+            let skip = (unit - 1 - time % unit) / step * step;
+            time += skip;
+            advanced += skip;
+        };
+
+        self.hour = u32::from(hour);
+        self.minute = u32::from(minute);
+        self.second = u32::from(second);
+        Ok(self.increment_days(days))
+    }
+
+    /// Adds any number of days, `u16::MAX` at a time.
+    fn increment_days(&mut self, mut days: u64) -> Result<(), RRuleError> {
+        while days > 0 {
+            let chunk = u16::try_from(days).unwrap_or(u16::MAX);
+            self.increment_daily(chunk)?;
+            days -= u64::from(chunk);
         }
-
         Ok(())
     }
 }
 
-impl From<&ZonedDateTime> for DateTimeIter {
-    fn from(dt: &ZonedDateTime) -> Self {
+fn gcd(mut a: u64, mut b: u64) -> u64 {
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    a
+}
+
+impl DateTimeIter {
+    /// The counter at a wall-clock date and time.
+    pub(crate) fn from_civil(dt: DateTime) -> Self {
         let unsigned = |value: i8| u32::from(value.unsigned_abs());
         Self {
             year: i32::from(dt.year()),
@@ -315,6 +321,12 @@ impl From<&ZonedDateTime> for DateTimeIter {
             minute: unsigned(dt.minute()),
             second: unsigned(dt.second()),
         }
+    }
+}
+
+impl From<&ZonedDateTime> for DateTimeIter {
+    fn from(dt: &ZonedDateTime) -> Self {
+        Self::from_civil(dt.datetime())
     }
 }
 

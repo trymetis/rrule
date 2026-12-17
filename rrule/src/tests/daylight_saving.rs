@@ -1,3 +1,4 @@
+use crate::tests::common::CheckIterFrom;
 use crate::{RRuleSet, tests::common::check_occurrences};
 
 #[test]
@@ -7,7 +8,7 @@ fn daylight_savings_1() {
             .parse()
             .unwrap();
 
-    let dates = rrule.all_unchecked();
+    let dates = rrule.checked_all_unchecked();
     check_occurrences(
         &dates,
         &[
@@ -51,7 +52,7 @@ fn daylight_savings_2() {
         RRULE:FREQ=WEEKLY;UNTIL=20210508T083000Z;INTERVAL=2;BYDAY=MO;WKST=MO"
         .parse::<RRuleSet>()
         .unwrap()
-        .all(u16::MAX)
+        .checked_all(u16::MAX)
         .dates;
     check_occurrences(
         &dates,

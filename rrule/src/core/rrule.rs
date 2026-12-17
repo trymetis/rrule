@@ -605,8 +605,13 @@ impl RRule<Unvalidated> {
 }
 
 impl RRule {
-    pub(crate) fn iter_with_ctx(&self, dt_start: &ZonedDateTime, limited: bool) -> RRuleIter {
-        RRuleIter::new(self, dt_start, limited)
+    pub(crate) fn iter_with_ctx(
+        &self,
+        dt_start: &ZonedDateTime,
+        start: Option<&ZonedDateTime>,
+        limited: bool,
+    ) -> RRuleIter {
+        RRuleIter::new(self, dt_start, start, limited)
     }
 }
 

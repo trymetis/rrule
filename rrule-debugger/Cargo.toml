@@ -12,8 +12,8 @@ rrule.workspace = true
 rrule-afl-fuzz.workspace = true
 jiff.workspace = true
 clap.workspace = true
-log.workspace = true
-yansi = "1.0.1"
+tracing.workspace = true
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "ansi", "std"] }
 
 [features]
 default = []

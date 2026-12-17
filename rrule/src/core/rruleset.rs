@@ -1,7 +1,7 @@
 use crate::core::utils::collect_with_error;
 use crate::core::{datetime_to_ical_format, datetime_to_ical_utc_or_floating};
 use crate::parser::{ContentLine, Grammar};
-use crate::{ParseError, RRule, RRuleError};
+use crate::{ParseError, RRule, RRuleError, RRuleSetIter};
 use jiff::ZonedDateTime;
 #[cfg(feature = "serde")]
 use serde_with::{DeserializeFromStr, SerializeDisplay};
@@ -74,9 +74,11 @@ impl RRuleSet {
         self
     }
 
-    /// Only return recurrences that comes after this `DateTime`.
+    /// Only return recurrences at or after this `DateTime`.
     ///
-    /// This value will not be used if you use the `Iterator` API directly.
+    /// [`RRuleSet::all`] and [`RRuleSet::all_unchecked`] start the iteration here with
+    /// [`RRuleSet::iter_from`], rather than walking from `DTSTART`. The `Iterator` API
+    /// ignores this value; call [`RRuleSet::iter_from`] instead.
     #[must_use]
     pub fn after(mut self, dt: ZonedDateTime) -> Self {
         self.after = Some(dt);
@@ -192,7 +194,7 @@ impl RRuleSet {
     pub fn all(mut self, limit: u16) -> RRuleResult {
         self.limited = true;
         collect_with_error(
-            self.into_iter(),
+            self.iter_from_after(),
             &self.after,
             &self.before,
             true,
@@ -208,7 +210,46 @@ impl RRuleSet {
     /// very long iteration times. Please read the `SECURITY.md` for more information.
     #[must_use]
     pub fn all_unchecked(self) -> Vec<ZonedDateTime> {
-        collect_with_error(self.into_iter(), &self.after, &self.before, true, None).dates
+        collect_with_error(
+            self.iter_from_after(),
+            &self.after,
+            &self.before,
+            true,
+            None,
+        )
+        .dates
+    }
+
+    /// Iterates over the recurrences at or after `start`.
+    ///
+    /// It yields exactly what the full iteration (`into_iter`) yields at or after `start`, in
+    /// the same order, across every `RRULE`, `RDATE`, `EXRULE` and `EXDATE` of the set. A
+    /// rule without `COUNT` doesn't walk from `DTSTART` to get there: it starts at the last
+    /// `INTERVAL` period that can hold such a recurrence, so a far `start` costs no more
+    /// than a near one, and the skipped periods don't count against the iteration limit. A
+    /// rule with `COUNT` still walks from `DTSTART`, because what remains of the count
+    /// depends on every recurrence before `start`.
+    ///
+    /// # Usage
+    ///
+    /// ```
+    /// use jiff::ZonedDateTime;
+    /// use rrule::RRuleSet;
+    ///
+    /// let rrule_set: RRuleSet = "DTSTART:20150101T000000Z\nRRULE:FREQ=MINUTELY".parse().unwrap();
+    /// let start: ZonedDateTime = "2026-01-01T00:00:00[UTC]".parse().unwrap();
+    ///
+    /// let first = rrule_set.iter_from(&start).next().unwrap();
+    /// assert_eq!(first, start);
+    /// ```
+    #[must_use]
+    pub fn iter_from(&self, start: &ZonedDateTime) -> RRuleSetIter {
+        RRuleSetIter::new(self, Some(start))
+    }
+
+    /// The iterator `all` reads: from `after` when it is set.
+    fn iter_from_after(&self) -> RRuleSetIter {
+        RRuleSetIter::new(self, self.after.as_ref())
     }
 
     fn set_from_content_lines(self, content_lines: Vec<ContentLine>) -> Result<Self, RRuleError> {
@@ -233,7 +274,7 @@ impl RRuleSet {
                     }
                     #[cfg(not(feature = "exrule"))]
                     {
-                        log::warn!("Found EXRULE in input, but it will be ignored since the `exrule` feature is not enabled.");
+                        tracing::warn!("Found EXRULE in input, but it will be ignored since the `exrule` feature is not enabled.");
                         Ok(rrule_set)
                     }
                 }

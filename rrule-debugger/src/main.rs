@@ -7,12 +7,11 @@
 mod debug;
 mod iter_rrule;
 mod parser_rrule;
-mod simple_logger;
 
 use clap::ArgAction;
 use clap::Parser;
 use jiff::ZonedDateTime;
-use log::LevelFilter;
+use tracing::level_filters::LevelFilter;
 
 const CRASHES_PATH: &str = "rrule-afl-fuzz/out/default/crashes/";
 
@@ -135,18 +134,20 @@ pub fn print_all_datetimes(list: &[ZonedDateTime]) {
 fn initialize_logger(opts: &Opts) {
     let log_filter: LevelFilter = if opts.debug {
         if opts.verbose >= 2 {
-            LevelFilter::Trace
+            LevelFilter::TRACE
         } else {
-            LevelFilter::Debug
+            LevelFilter::DEBUG
         }
     } else {
         match opts.verbose {
-            0 => LevelFilter::Info,
-            1 => LevelFilter::Debug,
-            _ => LevelFilter::Trace,
+            0 => LevelFilter::INFO,
+            1 => LevelFilter::DEBUG,
+            _ => LevelFilter::TRACE,
         }
     };
-    // Setup logger and log level
-    log::set_logger(&simple_logger::LOGGER).unwrap();
-    log::set_max_level(log_filter);
+    // Print events from `rrule` (and this tool) to stderr, up to the chosen level.
+    tracing_subscriber::fmt()
+        .with_max_level(log_filter)
+        .with_writer(std::io::stderr)
+        .init();
 }

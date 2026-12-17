@@ -14,7 +14,7 @@ rust-version = "1.100"
 rrule = { path = "rrule" }
 rrule-afl-fuzz = { path = "rrule-afl-fuzz" }
 jiff = { version = "1", default-features = false, features = ["std"] }
-log = "0.4.35"
+tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 clap = { version = "4.6.10", features = ["derive"] }
 
 [workspace.lints.rust]

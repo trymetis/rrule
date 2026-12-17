@@ -1,5 +1,6 @@
 use crate::RRuleSet;
 use crate::tests::common;
+use crate::tests::common::CheckIterFrom;
 
 /// Monthly on the 31st of the month
 #[test]
@@ -8,7 +9,7 @@ fn monthly_on_31th() {
         RRULE:FREQ=MONTHLY;COUNT=10;BYMONTHDAY=31"
         .parse::<RRuleSet>()
         .unwrap()
-        .all(u16::MAX)
+        .checked_all(u16::MAX)
         .dates;
     // TODO: Is this the correct behavior?
     common::check_occurrences(
@@ -35,7 +36,7 @@ fn monthly_on_31th_to_last() {
         RRULE:FREQ=MONTHLY;COUNT=10;BYMONTHDAY=-31"
         .parse::<RRuleSet>()
         .unwrap()
-        .all(u16::MAX)
+        .checked_all(u16::MAX)
         .dates;
     // TODO: Is this the correct behavior?
     common::check_occurrences(

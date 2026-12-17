@@ -1,4 +1,5 @@
 use crate::tests::common;
+use crate::tests::common::CheckIterFrom;
 use crate::{Frequency, RRule, RRuleSet, Unvalidated};
 
 #[test]
@@ -7,7 +8,7 @@ fn issue_34() {
 RRULE:FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-2"
         .parse::<RRuleSet>()
         .unwrap()
-        .all(7)
+        .checked_all(7)
         .dates;
     common::check_occurrences(
         &dates,
@@ -29,7 +30,7 @@ fn issue_49() {
         .parse::<RRuleSet>()
         .expect("The RRule is not valid");
 
-    let res = rrule_set.all(1).dates;
+    let res = rrule_set.checked_all(1).dates;
     assert!(!res.is_empty());
     // Check that result datetime is floating, not in UTC
     assert!(crate::is_floating(res[0].time_zone()));
@@ -41,7 +42,7 @@ fn issue_61() {
         .parse::<RRuleSet>()
         .expect("The RRule is not valid");
 
-    let res = rrule_set.all(10).dates;
+    let res = rrule_set.checked_all(10).dates;
     assert_eq!(res.len(), 10);
 }
 
@@ -84,7 +85,73 @@ fn zoned_exdate_round_trips_as_its_utc_instant() {
 
     let again = written.parse::<RRuleSet>().unwrap();
     common::check_occurrences(
-        &again.all(10).dates,
+        &again.checked_all(10).dates,
         &["2012-02-01T09:00:00+01:00", "2012-02-03T09:00:00+01:00"],
+    );
+}
+
+// A whole-day EXDATE is a date, floating like `DTSTART;VALUE=DATE`, and is read without a
+// warning. It used to warn that `DATE` wasn't supported and read the value as a date-time.
+#[test]
+fn whole_day_exdate_is_read_as_a_date() {
+    let (dates, warnings) = common::count_warnings(|| {
+        "DTSTART;VALUE=DATE:20260301\nRRULE:FREQ=DAILY;COUNT=5\nEXDATE;VALUE=DATE:20260303"
+            .parse::<RRuleSet>()
+            .unwrap()
+            .checked_all(10)
+            .dates
+    });
+    assert_eq!(warnings, 0);
+    assert!(dates.iter().all(|dt| crate::is_floating(dt.time_zone())));
+    let days: Vec<_> = dates.iter().map(|dt| dt.date().to_string()).collect();
+    assert_eq!(
+        days,
+        ["2026-03-01", "2026-03-02", "2026-03-04", "2026-03-05"]
+    );
+}
+
+#[test]
+fn whole_day_rdate_is_read_as_a_date() {
+    let (dates, warnings) = common::count_warnings(|| {
+        "DTSTART;VALUE=DATE:20260301\nRRULE:FREQ=WEEKLY;COUNT=2\nRDATE;VALUE=DATE:20260303"
+            .parse::<RRuleSet>()
+            .unwrap()
+            .checked_all(10)
+            .dates
+    });
+    assert_eq!(warnings, 0);
+    let days: Vec<_> = dates.iter().map(|dt| dt.date().to_string()).collect();
+    assert_eq!(days, ["2026-03-01", "2026-03-03", "2026-03-08"]);
+}
+
+// `PERIOD` is still unsupported and still says so, which also shows the counter sees warnings.
+#[test]
+fn period_rdate_still_warns() {
+    let (_, warnings) = common::count_warnings(|| {
+        "DTSTART:20260301T090000Z\nRDATE;VALUE=PERIOD:20260303T090000Z"
+            .parse::<RRuleSet>()
+            .unwrap()
+    });
+    assert_eq!(warnings, 1);
+}
+
+// With two RRULEs, the merge must keep the earlier date when it queues the later one. The jiff
+// port lost it, so this set ended before its first occurrence.
+#[test]
+fn two_rrules_interleave() {
+    let dates =
+        "DTSTART:20200101T000000Z\nRRULE:FREQ=DAILY;COUNT=2\nRRULE:FREQ=DAILY;COUNT=2;BYHOUR=12"
+            .parse::<RRuleSet>()
+            .unwrap()
+            .checked_all(10)
+            .dates;
+    common::check_occurrences(
+        &dates,
+        &[
+            "2020-01-01T00:00:00+00:00",
+            "2020-01-01T12:00:00+00:00",
+            "2020-01-02T00:00:00+00:00",
+            "2020-01-02T12:00:00+00:00",
+        ],
     );
 }

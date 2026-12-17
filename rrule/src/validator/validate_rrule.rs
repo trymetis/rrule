@@ -301,7 +301,7 @@ fn validate_by_easter(
     #[cfg(not(feature = "by-easter"))]
     {
         if rrule.by_easter.is_some() {
-            log::warn!(
+            tracing::warn!(
                 "The `by-easter` feature flag is not set, but `by_easter` is used.\
                 The `by_easter` will be ignored, as if it was set to `None`."
             );

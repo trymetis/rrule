@@ -1,6 +1,6 @@
 use super::counter_date::DateTimeIter;
 use super::utils::add_time_to_date;
-use super::{IterInfo, MAX_ITER_LOOP, build_pos_list, utils::date_from_ordinal};
+use super::{IterInfo, MAX_ITER_LOOP, build_pos_list, jump, utils::date_from_ordinal};
 use crate::core::{get_hour, get_minute, get_second};
 use crate::{Frequency, RRule};
 use jiff::ZonedDateTime;
@@ -14,6 +14,8 @@ pub(crate) struct RRuleIter {
     pub(crate) ii: IterInfo,
     pub(crate) timeset: Vec<Time>,
     pub(crate) dt_start: ZonedDateTime,
+    /// Occurrences before this are generated (and counted against `COUNT`), but not yielded.
+    pub(crate) start: Option<ZonedDateTime>,
     /// Buffer of datetimes is not yet yielded
     pub(crate) buffer: VecDeque<ZonedDateTime>,
     /// Indicate of iterator should not return more items.
@@ -24,12 +26,48 @@ pub(crate) struct RRuleIter {
     pub(crate) count: Option<u32>,
     /// If the iterator should be using iterator limits.
     pub(crate) limited: bool,
+    /// Periods without an occurrence after which a limited iterator gives up.
+    pub(crate) max_loops: u32,
     /// If the iterator has been stopped by the iterator limits.
     pub(crate) was_limited: bool,
+    /// Periods generated so far, so tests can bound how far an iteration walked.
+    #[cfg(test)]
+    pub(crate) periods: u64,
 }
 
 impl RRuleIter {
-    pub(crate) fn new(rrule: &RRule, dt_start: &ZonedDateTime, limited: bool) -> Self {
+    /// An iterator over `rrule` from `dt_start`. With `start`, it yields only the
+    /// occurrences at or after it: exactly those the full iteration yields there, in the same
+    /// order.
+    ///
+    /// A rule without `COUNT` doesn't walk to `start`: it is put on the last period that can
+    /// hold such an occurrence, see [`jump`]. A rule with `COUNT` walks from `dt_start`, as
+    /// what remains of the count depends on every occurrence before.
+    pub(crate) fn new(
+        rrule: &RRule,
+        dt_start: &ZonedDateTime,
+        start: Option<&ZonedDateTime>,
+        limited: bool,
+    ) -> Self {
+        let mut iter = Self::from_dt_start(rrule, dt_start, limited);
+        let Some(start) = start else {
+            return iter;
+        };
+        iter.start = Some(start.clone());
+
+        if matches!(&rrule.until, Some(until) if until < start) {
+            // Every occurrence is at or before `UNTIL`, so none is at or after `start`.
+            iter.finished = true;
+        } else if rrule.count.is_none() {
+            let wall = jump::earliest_wall_clock(dt_start.time_zone(), start.timestamp());
+            if let Some(counter) = jump::counter_at(rrule, dt_start.datetime(), wall) {
+                iter.jump_to(counter);
+            }
+        }
+        iter
+    }
+
+    fn from_dt_start(rrule: &RRule, dt_start: &ZonedDateTime, limited: bool) -> Self {
         let ii = IterInfo::new(rrule, dt_start);
 
         let hour = get_hour(dt_start);
@@ -43,22 +81,47 @@ impl RRuleIter {
             ii,
             timeset,
             dt_start: dt_start.clone(),
+            start: None,
             buffer: VecDeque::new(),
             finished: false,
             count,
             limited,
+            max_loops: MAX_ITER_LOOP,
             was_limited: false,
+            #[cfg(test)]
+            periods: 0,
         }
+    }
+
+    /// Puts the iterator on the period of `counter_date`, as if it had walked there.
+    fn jump_to(&mut self, counter_date: DateTimeIter) {
+        self.ii = IterInfo::for_counter(&self.ii.rrule().clone(), &counter_date);
+        if matches!(
+            self.ii.rrule().freq,
+            Frequency::Hourly | Frequency::Minutely | Frequency::Secondly
+        ) {
+            let part = |value: u32| u8::try_from(value).expect("a time part fits in a u8");
+            // Checked: a period the walk would step over yields nothing.
+            self.timeset = self.ii.get_timeset(
+                part(counter_date.hour),
+                part(counter_date.minute),
+                part(counter_date.second),
+            );
+        }
+        self.counter_date = counter_date;
     }
 
     /// Attempts to add a date to the result. Returns `true` if we should
     /// terminate the iteration.
+    ///
+    /// `generated` is set when the date is an occurrence, yielded or not.
     fn try_add_datetime(
         dt: ZonedDateTime,
         rrule: &RRule,
         count: &mut Option<u32>,
         buffer: &mut VecDeque<ZonedDateTime>,
-        dt_start: &ZonedDateTime,
+        (dt_start, start): (&ZonedDateTime, Option<&ZonedDateTime>),
+        generated: &mut bool,
     ) -> bool {
         if matches!(&rrule.until, Some(until) if dt > *until) {
             // We can break because `pos_list` is sorted and
@@ -67,7 +130,10 @@ impl RRuleIter {
         }
 
         if dt >= *dt_start {
-            buffer.push_back(dt);
+            *generated = true;
+            if start.is_none_or(|start| dt >= *start) {
+                buffer.push_back(dt);
+            }
 
             if let Some(count) = count {
                 *count -= 1;
@@ -104,10 +170,10 @@ impl RRuleIter {
             // Prevent infinite loops
             if self.limited {
                 loop_counter += 1;
-                if loop_counter >= MAX_ITER_LOOP {
+                if loop_counter >= self.max_loops {
                     self.finished = true;
                     self.was_limited = true;
-                    log::warn!(
+                    tracing::warn!(
                         "Reached max loop counter (`{}`). \
                     See 'validator limits' in docs for more info.",
                         MAX_ITER_LOOP
@@ -125,6 +191,12 @@ impl RRuleIter {
             );
 
             let tz = self.dt_start.time_zone();
+            // Whether this period had an occurrence, even one before `start`.
+            let mut generated = false;
+            #[cfg(test)]
+            {
+                self.periods += 1;
+            }
 
             if rrule.by_set_pos.is_empty() {
                 // Loop over `start..end`
@@ -145,7 +217,8 @@ impl RRuleIter {
                             rrule,
                             &mut self.count,
                             &mut self.buffer,
-                            &self.dt_start,
+                            (&self.dt_start, self.start.as_ref()),
+                            &mut generated,
                         ) {
                             return true;
                         }
@@ -165,11 +238,19 @@ impl RRuleIter {
                         rrule,
                         &mut self.count,
                         &mut self.buffer,
-                        &self.dt_start,
+                        (&self.dt_start, self.start.as_ref()),
+                        &mut generated,
                     ) {
                         return true;
                     }
                 }
+            }
+
+            if generated {
+                // The full iteration would have returned this period's occurrences, and
+                // started counting afresh on the next call. Skipping the ones before `start`
+                // must not use up the loop limit.
+                loop_counter = 0;
             }
 
             let increment_day = dayset.is_empty();

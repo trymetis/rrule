@@ -35,9 +35,17 @@ pub(crate) struct IterInfo {
 
 impl IterInfo {
     pub fn new(rrule: &RRule, dt_start: &ZonedDateTime) -> Self {
-        let year = i32::from(dt_start.year());
-        let month = get_month(dt_start);
+        Self::at(rrule, i32::from(dt_start.year()), get_month(dt_start))
+    }
 
+    /// The info for a period in `year` and `month`, built from scratch. It matches what
+    /// [`Self::rebuild`] arrives at when the iteration walks there.
+    pub fn for_counter(rrule: &RRule, counter_date: &DateTimeIter) -> Self {
+        let month = u8::try_from(counter_date.month).expect("range 1-12 is covered by u8");
+        Self::at(rrule, counter_date.year, month)
+    }
+
+    fn at(rrule: &RRule, year: i32, month: u8) -> Self {
         let year_info = YearInfo::new(year, rrule);
         let mut ii = Self {
             rrule: rrule.clone(),

@@ -22,6 +22,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The year range is `-9_999..=9_999`, jiff's range (was `-10_000..=10_000`).
 - The `tzdb-bundle-always` feature (on by default) bundles the IANA database. `tzdb-zoneinfo` and
   `tzdb-bundle-platform` forward to jiff's features of the same name.
+- Warnings are emitted through `tracing` instead of `log`, at the same level and with the same text.
+- `HOURLY`, `MINUTELY` and `SECONDLY` rules step exactly `INTERVAL` units from `DTSTART`, as RFC 5545
+  and dateutil count them. When `BYHOUR` or `BYMINUTE` rejected a value, the step used to grow by the
+  overflow, shifting every later occurrence: `FREQ=MINUTELY;INTERVAL=7;BYHOUR=9` from 09:00 now
+  resumes at 09:02 the next day (1,442 minutes on), not 09:03.
+
+### Added
+
+- `RRuleSet::iter_from(start)` iterates from an instant. A rule without `COUNT` starts at the last
+  `INTERVAL` period that can hold an occurrence at or after `start` instead of walking from
+  `DTSTART`, and the skipped periods don't count against the iteration limit; a rule with `COUNT`
+  still walks. It yields exactly what the full iteration yields at or after `start`, in order.
+  `RRuleSet::all` and `all_unchecked` use it for `after`.
+- `EXDATE;VALUE=DATE` and `RDATE;VALUE=DATE` are read as whole days, floating like
+  `DTSTART;VALUE=DATE`, without a warning. A date-time value with `VALUE=DATE` is refused.
 
 ### Fixed
 
@@ -29,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   wall-clock time was written with a `Z` appended, which named a different instant.
 - `DTSTART` in a zone without an IANA name (a fixed offset) is written in UTC instead of with an
   invalid `TZID`.
+- A set with several `RRULE`s lost occurrences when merging them (a regression from the jiff port).
 - Times in a daylight saving gap or fold while expanding use RFC 5545's rule (gap: move forward by
   the gap; fold: the earlier instant) in every case, including zones whose transition is at midnight,
   where an occurrence used to be dropped.

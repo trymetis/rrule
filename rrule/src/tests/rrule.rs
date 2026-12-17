@@ -1,3 +1,4 @@
+use crate::tests::common::CheckIterFrom;
 use crate::tests::common::{test_recurring_rrule, tz, ymd_hms, zoned};
 use crate::{Frequency, NWeekday, RRule, RRuleSet, Weekday};
 
@@ -3922,7 +3923,7 @@ fn test_before_inclusive_hit() {
     let before = ymd_hms(2012, 2, 2, 9, 30, 0);
     let rrule = rrule.before(before.clone());
 
-    assert_eq!(Some(&before), rrule.all_unchecked().last());
+    assert_eq!(Some(&before), rrule.checked_all_unchecked().last());
 }
 
 #[test]
@@ -3935,7 +3936,7 @@ fn test_before_inclusive_miss() {
     let rrule = rrule.before(before.clone());
     let oracle = ymd_hms(2012, 2, 2, 9, 30, 0);
 
-    assert_eq!(Some(&oracle), rrule.all_unchecked().last());
+    assert_eq!(Some(&oracle), rrule.checked_all_unchecked().last());
 }
 
 #[test]
@@ -3947,7 +3948,7 @@ fn test_after_inclusive_hit() {
     let after = ymd_hms(2012, 2, 2, 9, 30, 0);
     let rrule = rrule.after(after.clone());
 
-    assert_eq!(after, rrule.all(1).dates[0]);
+    assert_eq!(after, rrule.checked_all(1).dates[0]);
 }
 
 #[test]
@@ -3960,7 +3961,7 @@ fn test_after_inclusive_miss() {
     let rrule = rrule.after(after.clone());
     let oracle = ymd_hms(2012, 2, 3, 9, 30, 0);
 
-    assert_eq!(oracle, rrule.all(1).dates[0]);
+    assert_eq!(oracle, rrule.checked_all(1).dates[0]);
 }
 
 #[test]
@@ -3975,7 +3976,7 @@ fn test_between_inclusive_both_miss() {
 
     let rrule = rrule.before(before.clone()).after(after.clone());
 
-    assert_eq!(vec![middle], rrule.all_unchecked());
+    assert_eq!(vec![middle], rrule.checked_all_unchecked());
 }
 
 #[test]
@@ -3990,7 +3991,7 @@ fn test_between_inclusive_lower_miss() {
 
     let rrule = rrule.before(before.clone()).after(after.clone());
 
-    assert_eq!(vec![middle, before], rrule.all_unchecked());
+    assert_eq!(vec![middle, before], rrule.checked_all_unchecked());
 }
 
 #[test]
@@ -4005,7 +4006,7 @@ fn test_between_inclusive_upper_miss() {
 
     let rrule = rrule.before(before.clone()).after(after.clone());
 
-    assert_eq!(vec![after, middle], rrule.all_unchecked());
+    assert_eq!(vec![after, middle], rrule.checked_all_unchecked());
 }
 
 #[test]
@@ -4020,5 +4021,5 @@ fn test_between_inclusive_both_hit() {
 
     let rrule = rrule.before(before.clone()).after(after.clone());
 
-    assert_eq!(vec![after, middle, before], rrule.all_unchecked());
+    assert_eq!(vec![after, middle, before], rrule.checked_all_unchecked());
 }

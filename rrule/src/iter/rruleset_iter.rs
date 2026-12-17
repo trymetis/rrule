@@ -41,7 +41,7 @@ impl RRuleSetIter {
             if limited {
                 loop_counter += 1;
                 if loop_counter >= MAX_ITER_LOOP {
-                    log::warn!(
+                    tracing::warn!(
                         "Reached max loop counter (`{}`). \
                 See 'validator limits' in docs for more info.",
                         MAX_ITER_LOOP
@@ -71,7 +71,7 @@ impl RRuleSetIter {
             if limited {
                 loop_counter += 1;
                 if loop_counter >= MAX_ITER_LOOP {
-                    log::warn!(
+                    tracing::warn!(
                         "Reached max loop counter (`{}`). \
                     See 'validator limits' in docs for more info.",
                         MAX_ITER_LOOP
@@ -153,6 +153,7 @@ impl Iterator for RRuleSetIter {
                         } else {
                             // Store for next iterations
                             self.queue.insert(i, next_rrule_date);
+                            next_date = Some((idx, date));
                         }
                     }
                 }
@@ -201,27 +202,37 @@ impl IntoIterator for &RRuleSet {
     type IntoIter = RRuleSetIter;
 
     fn into_iter(self) -> Self::IntoIter {
+        RRuleSetIter::new(self, None)
+    }
+}
+
+impl RRuleSetIter {
+    /// An iterator over `set`, yielding only occurrences at or after `start` when given.
+    ///
+    /// Dropping the occurrences before `start` from each rule and from the `RDATE`s leaves the
+    /// rest merged in the same order: each one dropped is earlier than every one kept, so it
+    /// never decides which of two kept ones comes first. `EXRULE`s start at `start` too, as
+    /// only occurrences at or after it are checked against them.
+    pub(crate) fn new(set: &RRuleSet, start: Option<&ZonedDateTime>) -> Self {
         // Sort in decreasing order
-        let mut rdates_sorted = self.rdate.clone();
+        let mut rdates_sorted: Vec<_> = set
+            .rdate
+            .iter()
+            .filter(|rdate| start.is_none_or(|start| *rdate >= start))
+            .cloned()
+            .collect();
         rdates_sorted.sort_by(|d1, d2| d2.cmp(d1));
 
-        let limited = self.limited;
+        let limited = set.limited;
+        let iter = |rrule: &crate::RRule| rrule.iter_with_ctx(&set.dt_start, start, limited);
 
-        RRuleSetIter {
+        Self {
             queue: HashMap::new(),
             limited,
-            rrule_iters: self
-                .rrule
-                .iter()
-                .map(|rrule| rrule.iter_with_ctx(&self.dt_start, limited))
-                .collect(),
+            rrule_iters: set.rrule.iter().map(iter).collect(),
             rdates: rdates_sorted,
-            exrules: self
-                .exrule
-                .iter()
-                .map(|exrule| exrule.iter_with_ctx(&self.dt_start, limited))
-                .collect(),
-            exdates: self.exdate.iter().map(ZonedDateTime::timestamp).collect(),
+            exrules: set.exrule.iter().map(iter).collect(),
+            exdates: set.exdate.iter().map(ZonedDateTime::timestamp).collect(),
             was_limited: false,
         }
     }

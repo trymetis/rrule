@@ -1,6 +1,6 @@
 use std::{collections::HashMap, str::FromStr};
 
-use log::warn;
+use tracing::warn;
 
 use crate::parser::{
     ParseError,
@@ -39,31 +39,25 @@ impl TryFrom<ContentLineCaptures<'_>> for Vec<ZonedDateTime> {
             .transpose()?
             .unwrap_or_default();
 
-        match parameters
-            .get(&DateParameter::Value)
-            .map(|val| val.to_ascii_lowercase())
-            .as_deref()
-        {
-            Some("date") => {
-                warn!(
-                    "Parameter `DATE` is not supported for property name: `{}`. The dates will be interpreter with the `DATE-TIME` parameter instead.",
-                    value.property_name
-                );
-            }
+        let value_type = parameters.get(&DateParameter::Value);
+        let whole_day =
+            value_type.is_some_and(|value_type| value_type.eq_ignore_ascii_case("date"));
+        match value_type.map(|val| val.to_ascii_lowercase()).as_deref() {
+            // A whole day, read as midnight, floating unless a `TZID` is given, the same as
+            // `DTSTART;VALUE=DATE`.
+            Some("date" | "date-time") | None => {}
             Some("period") => {
                 warn!(
                     "Parameter `PERIOD` is not supported for property name: `{}`. The dates will be interpreter with the `DATE-TIME` parameter instead.",
                     value.property_name
                 );
             }
-            Some("date-time") => {}
             Some(param) => {
                 warn!(
                     "Encountered unexpected parameter `{param}` for property name: `{}`",
                     value.property_name
                 );
             }
-            None => {}
         }
 
         let timezone = parameters
@@ -76,6 +70,13 @@ impl TryFrom<ContentLineCaptures<'_>> for Vec<ZonedDateTime> {
         for val in value.value.split(',') {
             if val.is_empty() {
                 continue;
+            }
+            if whole_day && val.len() > 8 {
+                return Err(ParseError::ParameterValueMismatch {
+                    parameter: "VALUE".into(),
+                    parameter_value: value_type.cloned().unwrap_or_default(),
+                    found_value: "DATE-TIME".into(),
+                });
             }
             let datetime = datestring_to_date(val, timezone.as_ref(), &property)?;
             dates.push(datetime);
@@ -136,5 +137,22 @@ mod tests {
             let output = TryFrom::try_from(input);
             assert_eq!(output, Ok(expected_output));
         }
+    }
+
+    #[test]
+    fn rejects_a_date_time_in_a_whole_day_value() {
+        let input = ContentLineCaptures {
+            property_name: PropertyName::ExDate,
+            parameters: Some("VALUE=DATE"),
+            value: "20260303,20260304T090000",
+        };
+        assert_eq!(
+            Vec::<ZonedDateTime>::try_from(input),
+            Err(ParseError::ParameterValueMismatch {
+                parameter: "VALUE".into(),
+                parameter_value: "DATE".into(),
+                found_value: "DATE-TIME".into(),
+            })
+        );
     }
 }
